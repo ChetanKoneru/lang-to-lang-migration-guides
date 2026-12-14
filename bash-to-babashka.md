@@ -234,28 +234,112 @@ value. A string such as `"port"` is another distinct value.
 It does not install a command. The namespaces above are included in Babashka.
 Use explicit requires in scripts even when a REPL offers convenient aliases.
 
-### Threading saves nested parentheses
+Read `(require '[clojure.string :as str])` in parts:
+
+1. `clojure.string` is the library namespace to load.
+2. `:as str` gives it the short local name `str`.
+3. The quote before `[...]` passes this description as data to `require`.
+4. `(str/upper-case "hello")` then calls its `upper-case` function and returns
+   `"HELLO"`. The slash separates the namespace alias from the function name.
+
+The colon in `:as` marks an option keyword; it does not define a variable.
+
+### How `->` and `->>` pass values between calls
+
+Both arrows let you write a calculation **from top to bottom**. Each step
+receives the previous step's result. The difference is where that result is
+inserted in the next call:
+
+| Arrow | Insertion position | Shape of the next call |
+|---|---|---|
+| `->` | First argument, immediately after the function name | `(f result other-argument)` |
+| `->>` | Last argument | `(f other-argument result)` |
+
+#### `->`: put the data first
+
+Start with a map. `assoc` adds or replaces a key's value; `dissoc` removes a key:
 
 ```clojure
-(str/upper-case (str/trim "  ready  "))
+(def person {:name "Maya" :age 30})
 
-(-> "  ready  "
-    str/trim
-    str/upper-case)
+(-> person
+    (assoc :age 31)
+    (dissoc :name))
+;; => {:age 31}
 ```
 
-`->` inserts the previous result as the first argument. `->>` inserts it as
-the last argument:
+Read it as:
+
+1. Start with `person`, which is `{:name "Maya" :age 30}`.
+2. Insert it first in `(assoc :age 31)`, making `(assoc person :age 31)`.
+   That returns `{:name "Maya" :age 31}`.
+3. Insert that map first in `(dissoc :name)`, making
+   `(dissoc {:name "Maya" :age 31} :name)`. That returns `{:age 31}`.
+
+Without the arrow, write the same calculation as nested calls:
+
+```clojure
+(dissoc (assoc person :age 31) :name)
+;; => {:age 31}
+```
+
+The arrow has not mutated `person`. Each map operation returned the value used
+by the next operation.
+
+#### `->>`: put the data last
+
+Sequence functions commonly expect the collection after their other arguments:
 
 ```clojure
 (->> [1 2 3 4]
-     (filter even?)   ; (filter even? [1 2 3 4])
-     (map #(* % 10)) ; (map function previous-result)
-     vec)            ; => [20 40]
+     (map inc)
+     (take 2)
+     vec)
+;; => [2 3]
 ```
 
-Use `->` for many map/string updates and `->>` for sequence transformations.
-Neither macro guesses where the data belongs.
+Read it as:
+
+1. Start with `[1 2 3 4]`.
+2. Insert it last in `(map inc)`, making `(map inc [1 2 3 4])`.
+   `inc` adds one, so the resulting values are `2, 3, 4, 5`.
+3. Insert that result last in `(take 2)`, keeping its first two values.
+4. Pass them to `vec`, producing the vector `[2 3]`.
+
+Without the arrow:
+
+```clojure
+(vec (take 2 (map inc [1 2 3 4])))
+;; => [2 3]
+```
+
+A bare function name such as `vec` means call it with the previous result:
+`(vec result)`. With only one argument, first and last are the same position.
+
+#### Choose by the function's argument order
+
+Look at the ordinary call you want to make:
+
+```clojure
+(assoc person :age 31) ; Map first: use ->.
+(map inc [1 2 3 4])    ; Collection last: use ->>.
+```
+
+Common first-argument functions include `get`, `assoc`, `dissoc`, and `update`.
+Common last-argument functions include `map`, `filter`, `take`, and `reduce`.
+
+These arrows are **macros**: they rewrite the call structure before it is
+evaluated. They do not start threads or operating-system pipes. If argument
+positions vary, use ordinary calls or name intermediate values with `let`:
+
+```clojure
+(let [older (assoc person :age 31)
+      without-name (dissoc older :name)]
+  without-name)
+;; => {:age 31}
+```
+
+Choose the form that makes the data flow easiest to follow.
 
 ---
 
@@ -295,6 +379,12 @@ Arguments and environment variables arrive as strings:
 Validate failed conversions. Do not pass arbitrary text to `read-string` as
 an arithmetic shortcut. For configuration, parse the specified format with
 its parser.
+
+The slash in `Double/parseDouble` names a static Java method: call
+`parseDouble` on the class `Double`. In `System/getenv`, `System` is also a
+Java class. By comparison, `str/upper-case` uses a Clojure namespace alias.
+Both forms name a callable operation, but Java interop is limited to the
+classes that Babashka makes available.
 
 ### Vectors replace arrays of strings
 
@@ -496,6 +586,13 @@ the boolean `false`. Parse a documented set of values:
     (throw (ex-info "Expected true, false, 1, or 0" {}))))
 ```
 
+The parenthesized values inside this `case` are a group of alternatives:
+`nil`, `""`, `"false"`, and `"0"` all select the result `false`. They are
+not a function call in this position. Thus `(parse-flag "0")` returns `false`
+and `(parse-flag "1")` returns `true`. An unlisted value such as `"maybe"`
+reaches the final `throw`. Use this when environment variables need a small,
+documented vocabulary rather than a language's general truthiness rules.
+
 `System/getenv` reads the process environment. It does not export changes back
 to the parent shell. Child-process overrides belong in process options.
 
@@ -514,6 +611,22 @@ printf 'Deploy %s to %s\n' "$service" "$environment"
 `"Hello $USER"` is literal text in Clojure. Use `str`, `format`, or explicit
 values. Clojure strings do not undergo word splitting, pathname expansion,
 command substitution, or environment expansion.
+
+Ordinary double-quoted strings can span multiple lines, which is useful for
+messages and embedded configuration:
+
+```clojure
+(def message "Deployment finished.
+Check the service report.
+Then review any drift.")
+
+(println message)
+```
+
+Newlines and indentation inside the quotes are preserved. Single quotes are
+for quoting Clojure expressions, not for delimiting strings. Use `\"` for an
+embedded double quote. A short `"\n"` remains useful when appending a line ending
+or constructing a record separator.
 
 ```clojure
 (str "a" "b")              ; => "ab"
@@ -560,6 +673,11 @@ In `#(...)`, `%` is the first argument, `%2` the second. Use an explicit `fn`
 when argument names make the operation clearer. See the official
 [function tutorial](https://clojure.org/guides/learn/functions).
 
+For the square calculation, `(fn [n] (* n n))` means “receive one argument
+named `n`, then return `n` multiplied by itself.” `#(* % %)` is the shorter
+spelling. `mapv` calls that function with `1`, then `2`, then `3`, and collects
+the results `1`, `4`, and `9` into a vector. The original numbers do not change.
+
 ### Destructuring names parts of a value
 
 ```clojure
@@ -575,6 +693,20 @@ map entries into local names; `:or` supplies defaults for absent entries.
 For string-keyed maps, `{:strs [name port]}` binds the same local names from
 `"name"` and `"port"`. This is why later examples can use `[name port]` while
 iterating CSV rows or `{:keys [fail error]}` for a test result.
+
+The vector example is equivalent to naming each lookup explicitly:
+
+```clojure
+(let [row ["api" 8080]
+      name (nth row 0)
+      port (nth row 1)]
+  (println name port))
+;; Prints: api 8080
+```
+
+In the map example, `name` comes from `:name`. Since `:port` is absent, `:or`
+supplies `8080`. A present value of `nil` would stay `nil`; the default is for
+a missing key. Use destructuring when several fields need local names together.
 
 ### Truth means something different
 
@@ -626,6 +758,17 @@ and predicates such as `str/blank?` for meaningful text checks.
 `when` executes its body only when its condition is true. `if` has one then
 expression and an optional else expression; use `do` to group several actions.
 
+Follow `(classify-port 8080)` through the `cond`:
+
+1. `(nil? 8080)` is false, so skip `:missing`.
+2. `(< 8080 1024)` is false, so skip `:privileged`.
+3. `:else` is the fallback condition, so return `:ordinary`.
+
+`cond` tests conditions in order and returns the expression paired with the
+first true condition. `case` instead selects by an exact value, such as
+`"prod"`, and the unpaired final expression is its fallback. Use `if` for two
+choices, `cond` for a list of tests, and `case` for fixed named choices.
+
 ### Loop for effects, map for values
 
 ```bash
@@ -658,6 +801,13 @@ For a loop with explicit evolving state:
 `recur` must be in tail position. It is a jump back with new bindings, not
 mutation. More examples appear in the official
 [flow control guide](https://clojure.org/guides/learn/flow).
+
+In the loop above, `attempt` begins at `1`, which is printed. Since it is less
+than `3`, `(recur (inc attempt))` starts the next iteration with `2`. The same
+step starts the third iteration with `3`. That value is printed, but the
+condition is now false, so there is no fourth iteration. Use `doseq` to visit
+an existing collection; use `loop`/`recur` when you need to calculate the state
+for the next iteration yourself.
 
 ---
 
@@ -829,6 +979,13 @@ promise atomicity on every filesystem; coordinate concurrent writers and
 handle important metadata explicitly. See the
 [fs move and temporary-file APIs](https://github.com/babashka/fs/blob/master/API.md).
 
+The function separates preparation from replacement: create a temporary file,
+write the complete new text there, then move it to the requested filename.
+`finally` attempts to remove the temporary file whether writing or moving
+succeeds or throws. If the move already consumed the temporary file,
+`delete-if-exists` has nothing left to remove. This is useful when generating a
+replacement configuration; use a direct `spit` for an ordinary new output file.
+
 ---
 
 ## 9. Text Processing Without External Tools
@@ -859,6 +1016,19 @@ grep 'ERROR' app.log | sed 's/ERROR/FAIL/g' | sort -u
 `distinct` removes duplicates across the whole sequence; `dedupe` removes
 only adjacent duplicates, like `uniq` without sorting. Sorting still requires
 the complete selected input in memory.
+
+For input lines `"ERROR api"`, `"INFO worker"`, and `"ERROR api"`, the stages do
+the following:
+
+1. `filter` keeps the two lines containing `"ERROR"`.
+2. `map` changes each kept line to `"FAIL api"`.
+3. `distinct` keeps one occurrence of that string.
+4. `sort` orders the remaining lines, and `run! println` prints them.
+
+The `#(...)` forms are short functions. In `#(str/includes? % "ERROR")`, the
+`%` stands for the line currently being tested. The pipeline is the same
+select/change/deduplicate flow as the shell example, with strings kept in one
+process until printing.
 
 ```clojure
 ;; Equivalent idea to cutting the second tab-separated field.
@@ -982,6 +1152,30 @@ line and reader buffers. The official
 [sequence reference](https://clojure.org/reference/sequences) explains lazy
 consumption.
 
+Unpack the `transduce` call into its four arguments:
+
+1. `(comp ...)` combines two transformation steps: keep error lines, then
+   replace each kept line with the number `1`.
+2. `+` combines the transformed numbers by addition.
+3. `0` is the initial total.
+4. `(line-seq r)` supplies lines from the open file.
+
+`constantly` creates a function that always returns a particular value;
+`(constantly 1)` therefore turns any kept line into `1`. For two error lines,
+the reduction adds `0 + 1 + 1` and prints `2`.
+
+For a small in-memory collection, the same idea can be written without
+transducers:
+
+```clojure
+(let [lines ["ERROR api" "INFO worker" "ERROR worker"]]
+  (count (filter #(str/includes? % "ERROR") lines)))
+;; => 2
+```
+
+Use this direct form while learning. A transducer separates the transformations
+from the source and lets `transduce` apply them while calculating the total.
+
 ### What does and does not stream
 
 | Operation | Behavior |
@@ -1027,12 +1221,33 @@ The built-in `cheshire.core` library supplies JSON parsing and generation:
 
 (def document
   (json/parse-string
-    "{\"services\":[{\"name\":\"api\",\"enabled\":true,\"replicas\":3,\"team\":\"web\"},{\"name\":\"worker\",\"enabled\":false,\"replicas\":1,\"team\":\"data\"}]}"))
+    "{
+      \"services\": [
+        {
+          \"name\": \"api\",
+          \"enabled\": true,
+          \"replicas\": 3,
+          \"team\": \"web\"
+        },
+        {
+          \"name\": \"worker\",
+          \"enabled\": false,
+          \"replicas\": 1,
+          \"team\": \"data\"
+        }
+      ]
+    }"))
 
 (get-in document ["services" 0 "name"]) ; => "api"
 (json/generate-string {"ok" true "count" 2})
 ;; => "{\"ok\":true,\"count\":2}"
 ```
+
+Ordinary double-quoted strings can span multiple lines; newlines and indentation
+are preserved. Embedded JSON quotes still need escaping as `\"`. Single quotes
+quote Clojure expressions, as in the `require` above; they are not string
+delimiters. When JSON is already in a file, `(json/parse-string (slurp
+"services.json"))` avoids embedding and escaping it in Clojure source.
 
 JSON objects become maps, arrays become sequential collections, null becomes
 `nil`, and booleans remain booleans. The optional second argument `true` to
@@ -1055,6 +1270,11 @@ the `document` value above and requires only bb.
 | `.services \| sort_by(.name)` | `(sort-by #(get % "name") (get document "services"))` |
 | `[.services[].replicas] \| add` | `(reduce + 0 (map #(get % "replicas") (get document "services")))` |
 
+A **projection** keeps selected fields from each record. For example,
+`(select-keys {"name" "api" "replicas" 3 "team" "web"} ["name" "replicas"])`
+returns `{"name" "api" "replicas" 3}`. Filtering chooses which records survive;
+projection chooses which fields survive.
+
 A complete projection:
 
 ```clojure
@@ -1065,6 +1285,11 @@ A complete projection:
                     (mapv #(select-keys % ["name" "replicas"])))]
   (println (json/generate-string selected {:pretty true})))
 ```
+
+**Grouping** collects records with the same field value together. Here
+`group-by` makes a map whose keys are team names and whose values are the
+records for that team. The next function counts each group's records, then
+`into` collects those name/count pairs into a map.
 
 Group and count:
 
@@ -1304,6 +1529,16 @@ parsing, authentication failures, or writes:
           response)))))
 ```
 
+For responses 503 then 200, attempt 1 records the 503, waits, and starts
+attempt 2. Attempt 2 returns the 200 response because it is not retryable.
+For three successive 503 responses, the helper returns the third response
+instead of making a fourth request. The caller then decides that the final
+status is a failure. A final transport exception is thrown instead.
+
+The `try` expression stores either a response or an exception in `result`.
+The loop decides whether to retry only after leaving `try`; this keeps
+`recur` in a legal position without jumping across an exception handler.
+
 Callers still check the final status. This simple backoff is appropriate for a
 small script. A production rate-limit policy may need `Retry-After`, jitter,
 and a total deadline. Do not automatically reuse this for POST/PATCH: a server
@@ -1338,6 +1573,13 @@ the number of pages:
             (recur next-page (conj seen page) result)
             result))))))
 ```
+
+For a two-page response, page 1 might contain two records with
+`"next_page": 2`; page 2 might contain one record with `"next_page": null`.
+The first iteration appends two records and recurs with `page` set to `2`.
+The second appends one record and returns all three because there is no next
+page. `seen` remembers requested page numbers, so a server that points back
+to a previous page produces an error instead of an endless loop.
 
 This collects all items in memory. For large exports, process or write each
 page before fetching the next. APIs using cursor tokens or `Link` headers need
@@ -1491,6 +1733,13 @@ yq '.services | group_by(.team)' services.yml
      vec)
 ```
 
+For the shared fixture, grouping by team produces one `"web"` group containing
+`api` and one `"data"` group containing `worker` and `scheduler`.
+The summary function receives each pair as `[team rows]`: `team` is the name
+and `rows` is that group's records. The `"data"` group has two services and
+`1 + 2 = 3` replicas. `sort-by` places the resulting summary records in team
+name order.
+
 Explicit sorting makes output stable even when map iteration order changes.
 Sort numbers as numbers; a string sort places `"10"` before `"2"`.
 
@@ -1524,6 +1773,12 @@ yq '(.services[] | select(.name == "api").replicas) = 4' services.yml
                       service))
                   rows))))
 ```
+
+Read `changed-by-name` from the outside inward: `update` reads the current
+`"services"` vector and passes it to a function. That function uses `mapv`
+to visit every service. For a row named `"api"`, `assoc` returns a copy with
+four replicas. For any other row, the `if` returns the original row unchanged.
+Finally, `update` stores the returned vector in a new configuration map.
 
 This updates every matching service. Validate uniqueness first when duplicate
 names should be an error.
@@ -1581,7 +1836,14 @@ text, which can occur inside block scalar content.
 
 ```clojure
 (def manifest-text
-  "kind: Service\nmetadata:\n  name: api\n---\nkind: Deployment\nmetadata:\n  name: api\n")
+  "kind: Service
+metadata:
+  name: api
+---
+kind: Deployment
+metadata:
+  name: api
+")
 
 (def documents
   (yaml/parse-string manifest-text :keywords false :load-all true))
@@ -1837,6 +2099,23 @@ For a live API, set `API_TOKEN` in your environment and run:
 bb report.bb --base-url https://api.example.com --max-pages 20 > report.json
 ```
 
+Follow the offline fixture through the script:
+
+1. `-main` parses the options and checks that exactly one input mode was chosen.
+2. `read-config` validates the desired services from YAML.
+3. Fixture mode parses `observed.json`; live mode calls `fetch-observed`.
+   Both modes give `build-report` a collection with the same record shape.
+4. `index-observed` builds a lookup map, so a service name can find its actual
+   replica count without rescanning every observation.
+5. `build-report` keeps enabled services and compares desired against actual:
+   `api` has `3 = 3`, so it is `"ok"`; `scheduler` has `2 != 1`, so it is
+   `"drift"`. Disabled `worker` is excluded.
+6. The final JSON encoding turns the report map into the text written to stdout.
+
+The explicit `nil?` check distinguishes an unobserved service from one with
+zero replicas. Both can look “empty” in other languages, but they represent
+different observations here.
+
 A transport, status, schema, parse, or pagination error yields a failing exit
 status and a diagnostic on stderr. Drift is report data and does not itself
 fail the script; add an explicit policy if CI should reject drift. The script
@@ -1871,6 +2150,12 @@ Save as `inspect.bb`:
 ```
 
 `--port` becomes keyword `:port`; the specified coercion produces a number.
+For `bb inspect.bb --port 9090 --verbose`, the parser associates the text
+`"9090"` with `:port`, converts it to an integer, and sets `:verbose` to
+`true`. When an option is absent, `:exec-args` supplies its default.
+`:alias {:p :port :v :verbose}` lets `-p` and `-v` select the same options.
+The range check runs after parsing, so it compares a number rather than text.
+
 Unknown options fail because of `:restrict true`. Without restrictions, the
 library permits a more open interface. The
 [CLI documentation](https://github.com/babashka/cli#options) covers option specs,
@@ -1977,6 +2262,12 @@ For an even smaller demonstration, the following `bb.edn` needs no files:
           :task (println "Reported")}}}
 ```
 
+For a task with `:depends [test]`, the runner finishes `test` before it
+evaluates the dependent task's body. A failing test command prevents that body
+from running. `:requires` makes aliases available to task expressions;
+`:doc` is the description shown by `bb tasks`. Configuration names the work
+to run; a command such as `bb report` starts it.
+
 Tasks are named operations, not Make's timestamp-based file rebuild rules.
 They can run Clojure directly and can depend on other tasks. Do not assume
 file freshness or incremental caching simply because tasks have dependencies.
@@ -2035,7 +2326,19 @@ bb report_test.clj
 ```
 
 The final check matters: a test report with failures must also produce a
-nonzero exit for CI. Include tests for missing fields, zero, false, duplicate
+nonzero exit for CI.
+
+A `deftest` form defines a named test; `is` checks whether an expression is
+true. In `(is (= "ok" ...))`, `=` compares the expected status against the
+actual report field. `thrown?` instead checks that an operation raises the
+named exception type. `run-tests` executes the definitions and returns counts;
+the final `when` converts any failure count into a failing process exit.
+
+The fixture deliberately includes a disabled service and one with zero replicas.
+Those rows check that the report uses explicit enablement and missing-value
+rules, rather than assuming every nonempty row should appear.
+
+Include tests for missing fields, zero, false, duplicate
 identifiers, and malformed input; these are common migration mistakes.
 
 ### Probe the installed runtime

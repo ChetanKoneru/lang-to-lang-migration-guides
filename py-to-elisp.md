@@ -2,26 +2,26 @@
 
 ## Table of Contents
 
-1. [Mental Model Shift](#mental-model-shift)
-2. [The Environment](#the-environment)
-3. [Basic Syntax](#basic-syntax)
-4. [Data Types](#data-types)
-5. [Variables and Binding](#variables-and-binding)
-6. [Functions](#functions)
-7. [Control Flow](#control-flow)
-8. [Lists and Sequences](#lists-and-sequences)
-9. [Hash Tables and Association Lists](#hash-tables-and-association-lists)
-10. [Strings](#strings)
-11. [Macros](#macros)
-12. [Error Handling](#error-handling)
-13. [Object System](#object-system)
-14. [Buffers and Text](#buffers-and-text)
-15. [Processes and Async](#processes-and-async)
-16. [Modules and Libraries](#modules-and-libraries)
-17. [Testing](#testing)
-18. [Common Patterns](#common-patterns)
-19. [Debugging](#debugging)
-20. [Style and Conventions](#style-and-conventions)
+1. [Mental Model Shift](#1-mental-model-shift)
+2. [The Environment](#2-the-environment)
+3. [Basic Syntax](#3-basic-syntax)
+4. [Data Types](#4-data-types)
+5. [Variables and Binding](#5-variables-and-binding)
+6. [Functions](#6-functions)
+7. [Control Flow](#7-control-flow)
+8. [Lists and Sequences](#8-lists-and-sequences)
+9. [Hash Tables and Association Lists](#9-hash-tables-and-association-lists)
+10. [Strings](#10-strings)
+11. [Macros](#11-macros)
+12. [Error Handling](#12-error-handling)
+13. [Object System](#13-object-system)
+14. [Buffers and Text](#14-buffers-and-text)
+15. [Processes and Async](#15-processes-and-async)
+16. [Modules and Libraries](#16-modules-and-libraries)
+17. [Testing](#17-testing)
+18. [Common Patterns](#18-common-patterns)
+19. [Debugging](#19-debugging)
+20. [Style and Conventions](#20-style-and-conventions)
 
 ---
 
@@ -57,7 +57,7 @@ In Python you run a file or a REPL. In Emacs Lisp you can evaluate:
 - A single expression with `M-: ` (eval-expression)
 - Definitions with `C-M-x` (eval-defun)
 
-### Dynamic scope (mostly)
+### Choose lexical scope explicitly
 
 Python uses lexical scope everywhere. Emacs Lisp historically used **dynamic scope** (variables are looked up in the call stack, not the definition environment). Modern Emacs Lisp uses lexical scope when you add this to the top of your file:
 
@@ -69,7 +69,7 @@ Python uses lexical scope everywhere. Emacs Lisp historically used **dynamic sco
 
 ### Lisp-2
 
-Python is a Lisp-1: functions and variables share one namespace. Emacs Lisp is a **Lisp-2**: functions and variables have **separate namespaces**. A variable named `foo` and a function named `foo` can coexist without conflict.
+Python has a single namespace for ordinary variable and function names, similar to a Lisp-1. Emacs Lisp is a **Lisp-2**: functions and variables have **separate namespaces**. A variable named `foo` and a function named `foo` can coexist without conflict.
 
 ```elisp
 (defun foo (x) (* x 2))
@@ -81,13 +81,30 @@ foo        ; → 42   (variable)
 
 This is why you will see `(funcall fn arg)` and `(apply fn args)` instead of just `(fn arg)` when calling a function stored in a variable.
 
+A **namespace** is a separate lookup table for names. In `(foo 10)`, Emacs
+looks in `foo`'s function slot; in `(+ foo 1)`, it looks in its value slot.
+Changing one slot does not change the other:
+
+```elisp
+(let ((operation #'+))
+  (funcall operation 2 3))       ; → 5
+```
+
+Here `#'+` supplies a function name as a value. `funcall` first reads the
+value of `operation`, gets `+`, then calls that function with `2` and `3`.
+Writing `(operation 2 3)` would instead look for a function literally named
+`operation`. Use `funcall` for a function obtained from an argument, a list,
+or a variable; use `(known-name ...)` for a function you already know.
+
 ---
 
 ## 2. The Environment
 
 ### Setting Up
 
-You need Emacs 29.1 or later. The built-in tools are sufficient to start:
+This guide targets Emacs 29.1 or later, where `use-package` is included.
+The basic language and many examples also work in older versions. The
+built-in tools are sufficient to start:
 
 - `*scratch*` buffer: a live Lisp playground, starts in `lisp-interaction-mode`
 - `M-x ielm`: a proper Emacs Lisp REPL
@@ -95,6 +112,12 @@ You need Emacs 29.1 or later. The built-in tools are sufficient to start:
 - `M-x describe-variable` (`C-h v`): documentation for any variable
 - `M-x describe-key` (`C-h k`): what a key binding does
 - `M-x apropos` (`C-h a`): search for functions/variables by pattern
+
+In Emacs key notation, `C-` means hold Control and `M-` means Meta
+(often Alt, or press Escape first). `M-x ielm RET` means open the command
+prompt, type `ielm`, then press Return. A **buffer** is an editable text
+container; a **window** displays a buffer. A buffer can exist without being
+visible, so evaluating code need not change what a window displays.
 
 ### The _scratch_ Buffer
 
@@ -107,7 +130,9 @@ Think of it as Python's interactive interpreter but better. Type an expression a
 
 ### Package Management
 
-Python has pip. Emacs has `package.el` and the more modern `use-package`:
+`package.el` downloads and installs Emacs packages. `use-package` describes
+when to load and how to configure one; `:ensure t` asks the package manager
+to install it if necessary:
 
 ```elisp
 ;; In your init.el
@@ -133,6 +158,12 @@ Python equivalent:
 # in your code
 import magit
 ```
+
+Read the declaration in three parts: `magit` is the package being configured,
+`:ensure t` requests installation, and `:bind` assigns `magit-status` to the
+key sequence `C-c g`. This is more like combining a dependency declaration
+with startup configuration than a Python `import`. Adding an archive changes
+where packages can be found; it does not download every package in it.
 
 ### File Structure
 
@@ -201,7 +232,8 @@ foo          ; atom: symbol (variable reference)
 In Python: `function(arg1, arg2)`
 In Emacs Lisp: `(function arg1 arg2)`
 
-The function or operator **always** goes first, inside the parentheses. No exceptions.
+In a call, the function or operator goes first. Parenthesized data and
+binding lists also use parentheses, but they are not function calls.
 
 ```python
 # Python
@@ -223,6 +255,18 @@ if x > 3:
     (message "big"))
 ```
 
+For an ordinary function call, Emacs evaluates argument expressions from
+left to right, then passes their values to the function:
+
+```elisp
+(+ (* 2 3) (- 10 6))          ; → 10
+```
+
+First `(* 2 3)` produces `6`. Next `(- 10 6)` produces `4`. Finally `+`
+receives those two numbers and returns `10`. A **special form**, such as
+`if`, controls evaluation itself: it evaluates only the selected branch.
+Otherwise an unused branch could still run code or signal an error.
+
 ### No operator precedence
 
 Because every expression has explicit parentheses, there is no precedence to remember:
@@ -234,8 +278,8 @@ result = 2 + 3 * 4    # = 14, not 20
 
 ```elisp
 ;; Emacs Lisp - explicit grouping
-(+ 2 (* 3 4))   ; = 14, obviously
-(* (+ 2 3) 4)   ; = 20, obviously
+(+ 2 (* 3 4))   ; = 14: multiply 3*4 first, then add 2
+(* (+ 2 3) 4)   ; = 20: add 2+3 first, then multiply by 4
 ```
 
 ### Comments
@@ -272,7 +316,9 @@ foo          ; evaluates foo → its variable value
 '(+ 1 2)     ; the list (+ 1 2) as data, not evaluated
 ```
 
-Think of `'thing` as `"thing"` in Python — you're saying "treat this as data, not code":
+The Python string analogy explains the intent, but symbols and lists are
+not strings. `'foo` is shorthand for `(quote foo)`: it returns a symbol
+object, whereas `"foo"` returns three characters:
 
 ```python
 # Python - strings are data, not evaluated
@@ -285,6 +331,19 @@ x = foo          # the value of variable foo
 (setq x 'foo)    ; the symbol foo
 (setq x foo)     ; the value of variable foo
 ```
+
+```elisp
+(let ((amount 7))
+  (list amount 'amount '(+ amount 1)))
+; → (7 amount (+ amount 1))
+```
+
+`list` evaluates its three arguments. The first reads the variable and
+becomes `7`; the second returns the name `amount`; the third returns an
+unevaluated list. Choose quoting for fixed data such as mode names or
+literal lists. Choose `(list ...)` when the elements must be computed:
+`(list (+ 1 2) 4)` returns `(3 4)`, while `'((+ 1 2) 4)` keeps the addition
+as data. Treat quoted lists as constants; build a fresh list before mutation.
 
 ---
 
@@ -345,7 +404,7 @@ t           ; true
 nil         ; false (also: empty list, also: null)
 
 ;; IMPORTANT: anything that is not nil is true
-;; 0, "", '(), 0.0 are ALL true in Emacs Lisp!
+;; 0, "", and 0.0 are true; '() is nil and therefore false.
 (if 0   "yes" "no")   ; → "yes"  (unlike Python!)
 (if ""  "yes" "no")   ; → "yes"  (unlike Python!)
 (if nil "yes" "no")   ; → "no"
@@ -364,7 +423,10 @@ bool(None) # False
 
 ### Symbols
 
-Symbols are a type that Python doesn't have. They are interned names — there is exactly one object for each name:
+A **symbol** is a named object, used for names and labels. Reading an
+ordinary symbol interns it: Emacs reuses the symbol with that name from its
+symbol table. `make-symbol` can also create distinct, uninterned symbols
+with the same printed name, so the uniqueness applies to interned symbols:
 
 ```elisp
 'hello        ; the symbol hello
@@ -383,6 +445,21 @@ Symbols are a type that Python doesn't have. They are interned names — there i
 (symbol-name 'foo)      ; → "foo"  (convert to string)
 (intern "foo")          ; → foo    (convert string to symbol)
 ```
+
+Choose an equality test according to the question:
+
+```elisp
+(let ((left (list 1 2))
+      (right (list 1 2)))
+  (list (eq left right) (equal left right) (= 3 3.0)))
+; → (nil t t)
+```
+
+`left` and `right` are different list objects, so `eq` gives `nil`.
+`equal` walks their contents and finds the same elements, so it gives `t`.
+`=` compares numbers and accepts the integer/float pair. Use `eq` for
+interned symbol labels, `equal` for structured values, and `string=` for
+strings. Do not use `eq` as general numeric equality.
 
 ### Strings
 
@@ -456,6 +533,19 @@ MY_CONSTANT = "hello"
   :group 'my-package)
 ```
 
+`setq` contains a built-in quote for each variable name: `(setq x 42)`
+assigns the value `42` to `x`, rather than looking up `x` first. Its lower
+level relative `set` takes a computed symbol, so the comparable form is
+`(set 'x 42)`. Both return the value assigned.
+
+`defvar` initializes a variable only if it is not already bound, which
+preserves user settings when a library is loaded again. `defconst`
+reevaluates its initializer, but the constant status is a convention.
+Variables declared with `defvar`, `defcustom`, or `defvar-local` are
+**special variables**: their temporary `let` bindings remain dynamic even
+in a file with lexical binding. This lets editor settings affect functions
+called inside the temporary binding.
+
 ### Local Variables
 
 ```python
@@ -468,7 +558,7 @@ def foo():
 ```elisp
 ;; Emacs Lisp - local variables require explicit let or let*
 
-;; let: all bindings happen simultaneously
+;; let: evaluate initializers in the outer environment, then bind names
 (let ((x 10)
       (y 20))
   (+ x y))   ; → 30
@@ -489,7 +579,7 @@ Common mistake from Python:
 ```elisp
 ;; WRONG: trying to reference x in the same let binding
 (let ((x 10)
-      (y (* x 2)))   ; ERROR: x is not bound yet in let
+      (y (* x 2)))   ;; Uses an OUTER x if one exists; otherwise void-variable
   y)
 
 ;; RIGHT: use let*
@@ -497,6 +587,26 @@ Common mistake from Python:
        (y (* x 2)))
   y)   ; → 20
 ```
+
+The shape is `(let ((name initializer) ...) body...)`. The outer pair of
+parentheses groups the bindings; each inner pair names one variable and
+its starting value. The body runs in that temporary scope and the last
+body expression supplies the result:
+
+```elisp
+(let ((score 5))
+  (list (let ((score 10)
+              (doubled (* score 2)))
+          (list score doubled))
+        score))
+; → ((10 10) 5)
+```
+
+The inner `let` computes `doubled` using the outer `score`, so it gets
+`10`. It then binds its own `score` to `10`, returns `(10 10)`, and removes
+those inner bindings. The outer `score` is still `5`. With `let*`, the
+inner result would be `(10 20)` because the new binding exists before the
+next initializer runs. Use `let*` when that dependency is intentional.
 
 ### Buffer-Local Variables
 
@@ -515,22 +625,42 @@ This has no Python equivalent. Variables can be **local to a specific buffer**:
 (put 'my-variable 'permanent-local t)
 ```
 
+A buffer-local variable has one value per buffer, rather than one per
+function call. For example, different buffers can have different
+`tab-width` values. `(setq-local tab-width 4)` changes that setting in the
+current buffer; `(setq-default tab-width 8)` changes the default inherited
+by buffers without a local value. Use lexical locals for a calculation and
+buffer locals for state that should last as long as an editing context.
+
 ### Dynamic vs Lexical Binding Deep Dive
 
 ```elisp
 ;;; -*- lexical-binding: t; -*-
 
 ;; With lexical binding (modern, recommended):
-(let ((x 10))
-  (defun get-x () x))   ; closes over x = 10
-
-(get-x)   ; → 10, always, because x was captured at definition time
+(let* ((captured-number 10)
+       (reader (lambda () captured-number)))
+  (let ((captured-number 99))
+    (funcall reader)))
+; → 10, because the closure retains the original lexical binding
 
 ;; Without lexical binding (dynamic, old behavior):
-;; get-x would look up x in the CALL STACK at call time
-;; If x happens to be bound somewhere in the call chain, it uses that value
+;; reader would look up captured-number in active dynamic bindings at call time
+;; It would see 99 during the inner let, rather than retain the outer 10
 ;; This leads to action-at-a-distance bugs
 ```
+
+A **closure** is a function plus access to its surrounding lexical
+bindings. The callback above keeps the binding created when it was
+constructed, so the later binding of the same name does not replace it.
+With dynamic binding, a function instead uses the currently active binding
+when called. Lexical scope matters especially for callbacks that run after
+the creating function has returned.
+
+The file header selects lexical binding when Emacs loads or evaluates that
+file. Pasting the header into an arbitrary existing REPL does not switch
+that REPL's evaluation mode. For experiments, use a `.el` file with the
+header, or pass `t` as the lexical environment to `(eval FORM t)`.
 
 ---
 
@@ -556,6 +686,14 @@ GREETING defaults to \"Hello\"."
 (greet "Alice")           ; → "Hello, Alice!"
 (greet "Bob" "Hi")        ; → "Hi, Bob!"
 ```
+
+A function returns the value of its last body expression; it does not
+need Python's `return`. For `(greet "Alice")`, `greeting` starts as `nil`,
+`(or greeting "Hello")` chooses `"Hello"`, and `format` returns
+`"Hello, Alice!"`. Passing `nil` explicitly also selects that fallback;
+ordinary `&optional` parameters do not distinguish omitted from explicit
+`nil` without additional bookkeeping. Use `cl-defun` when you need richer
+parameter lists, including keyword arguments.
 
 ### Parameter Types
 
@@ -597,9 +735,10 @@ add = lambda x, y: x + y
 ;; Call it (function namespace requires funcall)
 (funcall square 5)   ; → 25
 
-;; More idiomatic: use function shorthand #'
+;; A lambda expression already constructs a function (and a lexical closure).
+;; The following function form is also valid, but #' is unnecessary here:
 (setq square #'(lambda (x) (* x x)))
-;; #' is like ' but for functions — ensures proper lexical closure capture
+;; Do not quote a lambda with plain ': that prevents normal evaluation.
 ```
 
 ### Higher-Order Functions
@@ -614,6 +753,8 @@ total = sum(numbers)
 
 ```elisp
 ;; Emacs Lisp
+(require 'seq)
+(require 'cl-lib)
 (setq numbers '(1 2 3 4 5))
 
 (mapcar (lambda (x) (* x x)) numbers)
@@ -628,9 +769,19 @@ total = sum(numbers)
 ;; Also available:
 (seq-map    #'function list)     ; like mapcar
 (seq-reduce #'function list 0)  ; like functools.reduce
-(seq-every-p #'evenp '(2 4 6))  ; like all()
-(seq-some   #'oddp  '(1 2 3))   ; like any()
+(seq-every-p #'cl-evenp '(2 4 6))  ; like all()
+(seq-some   #'cl-oddp  '(1 2 3))   ; like any()
 ```
+
+`mapcar` calls the function once for each element and collects each return
+value. With the square function, `1` becomes `1`, `2` becomes `4`, and so
+on, giving `(1 4 9 16 25)`. `seq-filter` instead keeps the original values
+whose predicate returns non-`nil`. Neither operation updates `numbers`.
+Use `dolist` when you want effects such as printing rather than a new list.
+
+`apply` expands its final list into separate arguments:
+`(apply #'+ 1 '(2 3))` calls `(+ 1 2 3)` and returns `6`. `funcall` keeps
+its arguments separate already; `(funcall #'+ 1 2 3)` also returns `6`.
 
 ### Closures
 
@@ -673,6 +824,14 @@ Without `lexical-binding: t`, the closure would not capture `n` and this would f
 (mapcar (lambda (x) (* x 2)) '(1 2 3))
 ```
 
+For a named function, both `'upcase` and `#'upcase` produce the symbol
+`upcase`; `#'` expands to `(function upcase)` and tells the compiler that
+this name is intended as a function reference. It does not call `upcase`.
+An unquoted `upcase` in an argument position would try to read a variable.
+For a lambda, `(function (lambda ...))` preserves its interpretation as
+function code, including lexical capture. A plain `(lambda ...)` already
+has that behavior in modern Emacs Lisp.
+
 ---
 
 ## 7. Control Flow
@@ -695,8 +854,8 @@ else:
     (message "positive")
   (message "not positive"))   ; else branch
 
-;; IMPORTANT: if takes exactly three forms: condition, then, else
-;; The else form is optional but there can only be one of each
+;; if has one condition and one then form, followed by zero or more else forms.
+;; If false, all else forms run in order; the last supplies the result.
 
 ;; cond: multiple branches (like if/elif/else)
 (cond
@@ -713,6 +872,22 @@ else:
 (unless (= x 0)
   (message "not zero"))
 ```
+
+`if`, `cond`, `when`, and `unless` are expressions that return values:
+
+```elisp
+(let ((score -2))
+  (cond ((> score 0) "positive")
+        ((< score 0) "negative")
+        (t "zero")))
+; → "negative"
+```
+
+`cond` tests clauses from top to bottom. The first condition gives `nil`;
+the second gives `t`, so its body returns `"negative"` and evaluation
+stops before the default clause. Choose `if` for two outcomes and `cond`
+for several. `and` and `or` also stop early and return an operand value:
+`(or nil "fallback")` returns `"fallback"`, not merely `t`.
 
 ### Progn (Sequencing)
 
@@ -793,6 +968,18 @@ while i < 10:
 ; → (25 16 9 4 1)  (reversed because of push)
 ```
 
+`dotimes` and `dolist` normally return `nil`; their optional result form
+is evaluated after the loop. `push` both prepends a value and updates the
+variable: `(push 4 result)` acts like `(setq result (cons 4 result))`.
+Starting from `nil`, pushing `1`, then `4`, then `9` gives `(9 4 1)`.
+That explains the reversed order above.
+
+Read `cl-loop` as a small language implemented by a macro: `for x in`
+selects each input, `when` filters it, and `collect` builds a list of the
+following expression's values. For `(1 2 3)`, filtering `x > 1` and
+collecting `x*x` gives `(4 9)`. Use it when spelling out several loops and
+accumulators would hide the purpose.
+
 ### Pattern Matching with pcase
 
 This is like Python's `match` statement (Python 3.10+):
@@ -832,6 +1019,23 @@ match command:
 (seq-let (a b c) '(1 2 3)
   (+ a b c))   ; → 6
 ```
+
+In a `pcase` backquote pattern, fixed parts must match and comma-prefixed
+names receive the matching data. In `` `(go ,direction) ``, `go` is the
+literal symbol and `direction` is a new local variable:
+
+```elisp
+(pcase '(go north)
+  (`(go ,direction) (symbol-name direction))
+  (_ "unknown"))
+; → "north"
+```
+
+The list has two elements, the first is `go`, and the second binds
+`direction` to `north`. `symbol-name` then returns `"north"`. `_` ignores
+any value and is the fallback. The similar notation in a backquote
+*expression* builds data; here `pcase` interprets it as a matching rule.
+Use `pcase-let` when the shape is known, and `pcase` when it can vary.
 
 ---
 
@@ -876,6 +1080,24 @@ len(lst)        # length
 (caddr '(1 2 3))      ; → 3    (car (cdr (cdr '(1 2 3))))
 ```
 
+A **cons cell** holds two slots: `car` for an element and `cdr` for the
+next cell. `(list 1 2)` has the structure `(cons 1 (cons 2 nil))`.
+`cdr` therefore returns a shared tail, rather than Python's copied slice:
+
+```elisp
+(let* ((original (list 1 2 3))
+       (tail (cdr original)))
+  (setcar tail 99)
+  original)
+; → (1 99 3)
+```
+
+`tail` points at the cell holding `2`; changing that cell changes what
+`original` sees. Use `copy-sequence` for a separate top-level list before
+mutating it; nested mutable elements still need their own copies.
+Repeated `nth` access walks cells from the front, so choose a vector for
+frequent access by index.
+
 ### Building Lists
 
 ```python
@@ -905,16 +1127,23 @@ for i in range(5):
 ### Destructive Operations
 
 ```elisp
-;; nreverse: reverse in place (destructive)
-(setq x '(1 2 3))
-(nreverse x)      ; → (3 2 1)
-;; WARNING: x is now undefined/garbage after this
+;; nreverse rewires existing list cells; keep its returned new head.
+(setq x (list 1 2 3))
+(setq x (nreverse x))   ; → (3 2 1), and x now names that list
 
-;; setcar / setcdr: mutate list cells
-(setq x '(1 2 3))
+;; setcar / setcdr: mutate fresh list cells, never quoted constants.
+(setq x (list 1 2 3))
 (setcar x 99)     ; → 99, x is now (99 2 3)
 (setcdr x '(a b)) ; → (a b), x is now (99 a b)
 ```
+
+`nreverse` changes the links between cells, but a variable is still pointing
+at the cell it previously held. Without assigning the return value, that
+variable can end up pointing at the last cell of the reversed list. It is
+not garbage; it is the wrong starting point for traversing the full result.
+Use `reverse` for a new list when other code must retain the original links.
+Likewise, `append` copies the earlier list spines but shares its final
+argument; a new outer list is not necessarily a deep copy.
 
 ### seq Library (Modern, Recommended)
 
@@ -932,9 +1161,9 @@ The `seq` library provides Python-like sequence operations that work on lists, v
 (seq-subseq '(1 2 3 4 5) 1 3)  ; → (2 3)    like lst[1:3]
 (seq-reverse '(1 2 3))         ; → (3 2 1)
 (seq-sort #'< '(3 1 2))        ; → (1 2 3)
-(seq-contains-p '(1 2 3) 2)    ; → t
+(seq-contains-p '(1 2 3) 2)    ; → non-nil (membership predicate)
 (seq-position '(a b c) 'b)     ; → 1
-(seq-count #'oddp '(1 2 3 4 5)); → 3  count matching elements
+(seq-count #'cl-oddp '(1 2 3 4 5)); → 3  count matching elements
 (seq-uniq '(1 2 1 3 2))        ; → (1 2 3)  remove duplicates
 (seq-concatenate 'list '(1 2) '(3 4)) ; → (1 2 3 4)
 ```
@@ -955,6 +1184,11 @@ Vectors are like Python tuples or lists but with O(1) random access:
 (vconcat [1 2] [3 4]) ; → [1 2 3 4]  concatenate vectors
 ```
 
+`[a b c]` is a self-evaluating vector literal: its symbols are stored as
+data. `(vector a b c)` instead evaluates the three variables first, just
+as `list` evaluates its arguments. Vectors have fixed length but mutable
+elements, so the Python tuple analogy describes their size, not immutability.
+
 ---
 
 ## 9. Hash Tables and Association Lists
@@ -971,9 +1205,9 @@ d["name"]   # "Alice"
 
 ```elisp
 ;; Association list
-(setq person '((name . "Alice")
-               (age  . 30)
-               (city . "NYC")))
+(setq person (list (cons 'name "Alice")
+                   (cons 'age 30)
+                   (cons 'city "NYC")))
 
 ;; Lookup
 (assoc 'name person)        ; → (name . "Alice")  returns the pair
@@ -998,6 +1232,13 @@ d["name"]   # "Alice"
 ;; setf with alist-get (gv.el setter)
 (setf (alist-get 'age person) 31)  ; update age to 31
 ```
+
+The dot means the cell's `cdr` is the value itself. `(name . "Alice")`
+is `(cons 'name "Alice")`, whereas `(name "Alice")` has a one-element
+list as its `cdr`. Thus `assoc` finds the pair and `cdr` extracts the
+string in two steps. Use alists for small configurations, especially when
+order or duplicate keys are useful. `alist-get` defaults to identity-style
+key comparison; for string keys, supply `#'equal` as its test function.
 
 ### Hash Tables
 
@@ -1028,8 +1269,9 @@ for k, v in d.items():
 (gethash "missing" h)       ; → nil
 (gethash "missing" h 'none) ; → none (default value)
 
-;; Membership
-(gethash "key" h)   ; truthy if key exists
+;; A nil value is valid, so plain gethash is not a membership test.
+(let ((missing (make-symbol "missing")))
+  (not (eq (gethash "key" h missing) missing))) ; → t
 
 ;; Delete
 (remhash "key" h)
@@ -1047,6 +1289,14 @@ for k, v in d.items():
 ;; 'eql   - same value for numbers, same object otherwise
 ;; 'equal - same value (deep equality, use for strings)
 ```
+
+Hash tables choose how to compare keys at construction. With `equal`, two
+separately constructed strings with the same characters address one entry.
+With `eq`, they may be treated as different keys. For the membership test,
+the fresh `missing` symbol cannot be a value previously stored in this
+table. An absent key returns that marker; a present key returns its stored
+value, even if that value is `nil`. Choose a hash table for repeated lookup
+in a growing collection; do not rely on its iteration order.
 
 ---
 
@@ -1086,6 +1336,16 @@ s.replace("o", "0")     # "Hell0, W0rld!"
 (string-search "World" s)           ; → 7 (position, Emacs 28+)
 ```
 
+Load `(require 'subr-x)` for utilities such as `string-trim`. `mapconcat`
+transforms each element, then joins the resulting strings: `identity`
+returns each input unchanged, so `(mapconcat #'identity '("a" "b") ", ")`
+joins `"a"` and `"b"` with `", "`, giving `"a, b"`.
+
+Positions are numeric, and a successful search can return `0`. This works
+in an Emacs Lisp condition because `0` is true. Use `string-search` for
+literal text, and `string-match-p` for a regular expression when you need
+only the existence or start position of a match.
+
 ### Regular Expressions
 
 Emacs uses its own regex syntax (not PCRE):
@@ -1124,6 +1384,18 @@ $       end of string/line
 (split-string "a  b  c" "\\s-+")   ; → ("a" "b" "c")
 ```
 
+There are two readers involved in a regexp string: the Lisp string reader
+and the regexp engine. Source `"\\(ab\\)"` becomes regexp `\(ab\)` after
+Lisp removes one layer of backslashes; the regexp engine then treats the
+parentheses as a capture group. `(rx (group "ab"))` is an alternative that
+lets Emacs construct the regexp from a readable form.
+
+`string-match` records **match data**, the start and end of each group.
+Read `(match-string 1 original-string)` immediately after a successful
+match, since another search can replace that data. Wrap helper searches
+in `save-match-data` when callers must keep their own match information.
+A failed match returns `nil`; do not then read groups from an older match.
+
 ### String Formatting
 
 ```elisp
@@ -1146,14 +1418,18 @@ $       end of string/line
 (number-to-string 42)         ; → "42"
 (string-to-number "42")       ; → 42
 (string-to-number "3.14")     ; → 3.14
-(string-to-number "0xff" 16)  ; → 255
+(string-to-number "ff" 16)    ; → 255
 ```
 
 ---
 
 ## 11. Macros
 
-Macros are the most powerful feature Emacs Lisp inherits from Lisp. They are transformations on code at **read time**, before evaluation. Python has no direct equivalent (decorators are somewhat similar but much weaker).
+A **macro** is a function used by the evaluator or compiler to generate
+code from unevaluated arguments. Reading text first creates Lisp objects;
+macro expansion is a later step. A macro returns another expression, which
+is then evaluated or compiled. Python decorators receive function objects;
+macros instead receive the code forms supplied at their call site.
 
 ### Why Macros?
 
@@ -1170,16 +1446,28 @@ with open("file") as f:
 ;; Emacs Lisp - you CAN define new control structures:
 (defmacro with-resource (binding &rest body)
   "Execute BODY with resource BINDING, cleaning up after."
-  `(let ((resource ,(cadr binding)))
+  `(let ((,(car binding) ,(cadr binding)))
      (unwind-protect
          (progn ,@body)
-       (cleanup-resource resource))))
+       (cleanup-resource ,(car binding)))))
 
 ;; Now you can use it like a built-in:
 (with-resource (r (acquire-resource))
   (use-resource r)
   (more-work r))
 ```
+
+`acquire-resource`, `use-resource`, and `cleanup-resource` stand for
+application-specific functions in this sketch. For the shown call, the
+macro generates a `let` binding named `r`, runs the body, then cleans up
+`r`, even if the body signals an error. The explicit variable in
+`(r EXPRESSION)` is why the body can refer to `r`.
+
+An ordinary function could not accept arbitrary body forms with this
+evaluation order: its arguments would already have run before it could
+acquire the resource. Prefer a function when evaluated argument values
+are sufficient; choose a macro to control when code runs or introduce a
+binding that the caller's body uses.
 
 ### The Backquote Template
 
@@ -1194,9 +1482,24 @@ f"Hello, {name}!"   # → "Hello, Alice!"
 ```elisp
 ;; Emacs Lisp backquote
 (setq name "Alice")
-`(hello ,name)      ; → (hello "Alice")   , splices in value
+`(hello ,name)      ; → (hello "Alice")   , inserts one value
 `(1 2 ,@'(3 4) 5)  ; → (1 2 3 4 5)       ,@ splices in a list
 ```
+
+Comma inserts **one object**; comma-at inserts each element of a list as a
+separate element:
+
+```elisp
+(let ((values '(2 3)))
+  (list `(1 ,values 4)
+        `(1 ,@values 4)))
+; → ((1 (2 3) 4) (1 2 3 4))
+```
+
+The first template keeps `(2 3)` as one nested list; the second spreads
+its two elements into the surrounding list. In a macro, `,@body` places
+the caller's separate body expressions inside a generated `progn`. This
+builds syntax; those body expressions run when the expanded code runs.
 
 ### Simple Macro Examples
 
@@ -1212,8 +1515,9 @@ f"Hello, {name}!"   # → "Hello, Alice!"
   (swap x y)
   (list x y))   ; → (2 1)
 
-;; while-let: loop while condition is truthy, binding its value
-(defmacro while-let (binding &rest body)
+;; A teaching macro: loop while an expression is true, binding its value.
+;; Prefix the name so it does not replace Emacs's built-in while-let macro.
+(defmacro guide-while-let (binding &rest body)
   (declare (indent 1))
   `(let ((,(car binding) ,(cadr binding)))
      (while ,(car binding)
@@ -1231,8 +1535,8 @@ f"Hello, {name}!"   # → "Hello, Alice!"
 ; → (if (> x 0) (progn (message "positive") (do-thing)))
 
 ;; macroexpand-all expands nested macros too
-(macroexpand-all '(while-let (line (read-line))
-                   (process line)))
+(macroexpand-all '(when (> x 0)
+                    (when (< x 10) (message "in range"))))
 ```
 
 ### Macro Hygiene
@@ -1246,13 +1550,21 @@ A common macro pitfall is **variable capture** — the macro accidentally uses a
      (setq ,a ,b)
      (setq ,b tmp)))
 
-;; GOOD: use gensym to generate a unique name
+;; GOOD: make-symbol creates an uninterned symbol that cannot capture a caller name
 (defmacro good-swap (a b)
-  (let ((tmp (gensym "tmp")))
+  (let ((tmp (make-symbol "tmp")))
     `(let ((,tmp ,a))
        (setq ,a ,b)
        (setq ,b ,tmp))))
 ```
+
+For `(good-swap x y)`, expansion creates a fresh temporary symbol, stores
+`x`'s old value there, sets `x` to `y`, and sets `y` to the saved value.
+Starting with `x=1` and `y=2`, those assignments produce `x=2`, `y=1`.
+A caller variable also printed as `tmp` cannot be the same symbol, so it
+cannot be captured. This macro accepts variable names; supporting places
+like `(aref vector index)` requires handling their evaluation carefully.
+The built-in `cl-rotatef` already supports generalized places.
 
 ---
 
@@ -1277,10 +1589,10 @@ finally:
 ;; condition-case is the try/except equivalent
 (condition-case err
     (risky-operation)           ; protected form
-  (error                        ; catch any error
-   (message "Error: %s" (error-message-string err)))
-  (file-error                   ; catch specific error type
-   (message "File error: %s" (cadr err))))
+  (file-error                   ; specific handlers must come first
+   (message "File error: %s" (cadr err)))
+  (error                        ; catch remaining errors
+   (message "Error: %s" (error-message-string err))))
 
 ;; With multiple handlers:
 (condition-case err
@@ -1305,6 +1617,24 @@ finally:
   (error
    (handle-error err)))         ; runs on error
 ```
+
+The protected expression's value is returned on success. On failure,
+`condition-case` chooses the first matching handler and returns that
+handler's last value:
+
+```elisp
+(condition-case problem
+    (/ 1 0)
+  (arith-error (list 'failed (car problem))))
+; → (failed arith-error)
+```
+
+Division signals `arith-error`; `problem` becomes an error description
+whose first element is the condition symbol. The handler builds the
+result list instead of resuming the failed division. `unwind-protect`
+runs cleanup regardless of the outcome and normally preserves the
+protected expression's value. Use it for restoring state and releasing
+resources; use `condition-case` only where you can meaningfully recover.
 
 ### Signaling Errors
 
@@ -1392,6 +1722,17 @@ class Dog(Animal):
 (fetch rex)   ; → "Rex fetches!"
 ```
 
+`defclass animal ()` declares a class with no parent. Each slot specifies
+`:initarg`, the keyword accepted by the constructor, and `:accessor`, a
+function for reading that slot and a `setf` place for writing it.
+`(cl-defmethod speak ((a animal)) ...)` specializes the method on the
+class of argument `a`; call `(speak rex)`, not `(rex.speak)`.
+
+Creating the dog first sets `name` from `:name "Rex"`. The `:after`
+initialization method then sets `sound` to `"woof"`. `speak` reads both
+slots and formats `"Rex says woof"`. Use EIEIO when method specialization
+and inheritance help; plain records are often enough for storing data.
+
 ### Records (Simpler Alternative)
 
 For simple data structures without methods, use `cl-defstruct`:
@@ -1417,11 +1758,18 @@ p.x   # 1.0
 (setf (point-y p) 3.0)   ; → 3.0 (mutation)
 (point-p p)              ; → t   (type predicate)
 
-;; Can add default values and type checks:
+;; Can add defaults and type metadata (:type is not general runtime validation):
 (cl-defstruct (point (:constructor make-point (x y)))
   (x 0.0 :type float)
   (y 0.0 :type float))
 ```
+
+`cl-defstruct` generates several functions for you: `make-point` constructs
+a value, `point-x` reads a field, and `point-p` tests the record type.
+`setf` uses the field accessor as an assignable location. The second
+`point` definition is an alternative declaration with a positional
+constructor, so use it instead of the first definition in a real file.
+Require `cl-lib` before using these macros.
 
 ---
 
@@ -1454,6 +1802,27 @@ This is where Emacs Lisp truly diverges from Python. **Buffers are first-class o
 (buffer-list)
 ```
 
+Most text functions use the **current buffer** implicitly, much as file
+methods use a particular open file. `with-current-buffer` temporarily
+selects that target for Lisp operations, then restores the previous
+current buffer. It does not by itself display the target in a window.
+Use `display-buffer` to show it; use `with-temp-buffer` for a private
+scratch buffer that Emacs automatically kills after the body:
+
+```elisp
+(with-temp-buffer
+  (insert "abc")
+  (goto-char 2)
+  (insert "X")
+  (list (buffer-string) (point)))
+; → ("aXbc" 3)
+```
+
+Positions count gaps between characters, starting at `1`. Inserting
+`"abc"` leaves point at `4`; moving to `2` puts it between `a` and `b`.
+Inserting `X` changes the text and advances point to `3`. The returned
+string survives after the temporary buffer is killed.
+
 ### Writing to Buffers
 
 ```elisp
@@ -1482,8 +1851,8 @@ This is where Emacs Lisp truly diverges from Python. **Buffers are first-class o
   (thing-at-point 'word)
 
   ;; Search forward
-  (re-search-forward "pattern" nil t)   ; t means don't error if not found
-  (match-string 0)                      ; → matched text
+  (when (re-search-forward "pattern" nil t) ; t = no error on failure
+    (match-string 0))                      ; read data only after success
 
   ;; Move around
   (goto-char (point-min))               ; beginning
@@ -1508,6 +1877,14 @@ The **point** is the cursor position (a number from 1 to `point-max`). The **mar
   (do-something))
 ;; point is back where it was after save-excursion
 ```
+
+`save-excursion` saves the current buffer and point, then restores them
+when its body exits, even after an error. It does not undo text edits.
+For narrowed buffers, `point-min` and `point-max` bound the accessible
+portion rather than necessarily the whole text. `save-restriction` is the
+corresponding form for restoring narrowing. Choose these forms when a
+helper must inspect or edit text without leaving the user's position or
+accessible region changed.
 
 ### The Minibuffer (User Input)
 
@@ -1565,6 +1942,13 @@ print(result.stdout)
                      "python3" nil t nil "-c" "import sys; print(sys.stdin.read().upper())")
 ```
 
+`call-process` returns the process exit status, not its captured text.
+In the temporary-buffer pattern, `t` sends output to that buffer and the
+following `buffer-string` returns it. Program arguments are separate
+strings, without shell expansion: `"*.el"` stays a literal argument.
+Use a shell only when shell syntax is actually needed. Synchronous calls
+block Emacs until completion, so keep them short in interactive commands.
+
 ### Asynchronous Process
 
 ```python
@@ -1583,20 +1967,38 @@ output, _ = proc.communicate()
  :command '("long-running-command" "arg1" "arg2")
  :sentinel
  (lambda (proc status)
-   (when (string= status "finished\n")
+   (when (and (eq (process-status proc) 'exit)
+              (= (process-exit-status proc) 0)
+              (buffer-live-p (process-buffer proc)))
      (message "Process completed!")
      (with-current-buffer (process-buffer proc)
-       (do-something-with-output))))
+       (message "Received %d characters" (buffer-size)))))
  :filter
  (lambda (proc output)
-   ;; Called whenever process produces output
-   (with-current-buffer (process-buffer proc)
-     (goto-char (point-max))
-     (insert output))))
+   ;; OUTPUT is an arbitrary chunk, not necessarily one complete line.
+   (when (buffer-live-p (process-buffer proc))
+     (with-current-buffer (process-buffer proc)
+       (save-excursion
+         (goto-char (point-max))
+         (insert output))))))
 
 ;; start-process: simpler async process
 (start-process "my-proc" "*output*" "command" "arg1" "arg2")
 ```
+
+A **filter** receives each chunk of process output; a **sentinel** receives
+status-change notifications. A custom filter replaces the default output
+insertion, which is why this one explicitly calls `insert`. Output
+`"hello\n"` might arrive as `"he"` and `"llo\n"`; accumulate chunks before
+parsing complete lines. The sentinel checks process state rather than
+matching human-readable event text.
+
+Callbacks run later, when Emacs handles events. Their current buffer need
+not be the process buffer, and the user may have killed the output buffer,
+so select it explicitly after checking `buffer-live-p`. Emacs timers and
+process callbacks cooperate in the editor's event loop; a long Lisp
+calculation can delay them. Use an external process for work that must
+proceed independently of the editor.
 
 ### Timers
 
@@ -1620,6 +2022,23 @@ timer.start()
 ;; run when idle
 (run-with-idle-timer 2.0 nil #'my-function)  ; after 2s of idleness
 ```
+
+The arguments to `run-with-timer` are delay, repeat interval, function,
+and then any callback arguments. `nil` means no repeat. The return value
+is a timer object, which you keep if you need to cancel it.
+
+```elisp
+;; With lexical binding, each callback retains its own local message.
+(let ((notice "ready"))
+  (run-with-timer 0.1 nil
+                  (lambda () (message "%s" notice))))
+```
+
+The `let` ends immediately, but the closure keeps `notice` available.
+After at least 0.1 seconds, when Emacs processes timers, the callback
+prints `ready`. The delay is not an exact scheduling guarantee. Passing
+`#'message "%s" notice` as the function and arguments is a shorter choice
+when all the callback needs is a fixed argument value.
 
 ---
 
@@ -1664,6 +2083,18 @@ from functools import partial
 (require 'my-library)
 ```
 
+`provide` adds a symbol to Emacs's loaded **features**. `require` checks
+that set first; if the feature is absent, it searches `load-path` for the
+library and loads it. The file must then provide the requested feature.
+There is no Python-style module object: definitions enter the shared
+function and variable namespaces, so package prefixes prevent collisions.
+
+`(require 'some-package nil t)` returns `nil` if it cannot find the
+library; code that needs it should check that result. `autoload` installs
+a function placeholder that knows which file to load on first call.
+The final `t` says that the function is an interactive command, suitable
+for invocation through `M-x`.
+
 ### cl-lib: Common Lisp Compatibility
 
 `cl-lib` is essential. It provides many functions Python programmers expect:
@@ -1676,19 +2107,19 @@ from functools import partial
 ; → (1 4 9 16 25)
 
 ;; cl-remove-if / cl-remove-if-not (like filter)
-(cl-remove-if #'oddp '(1 2 3 4 5))     ; → (2 4)
-(cl-remove-if-not #'oddp '(1 2 3 4 5)) ; → (1 3 5)
+(cl-remove-if #'cl-oddp '(1 2 3 4 5))     ; → (2 4)
+(cl-remove-if-not #'cl-oddp '(1 2 3 4 5)) ; → (1 3 5)
 
 ;; cl-find-if (like next(filter(...)))
-(cl-find-if #'evenp '(1 3 5 6 7))      ; → 6
+(cl-find-if #'cl-evenp '(1 3 5 6 7))      ; → 6
 
 ;; cl-position (like list.index())
 (cl-position 'c '(a b c d))            ; → 2
 
 ;; cl-count-if
-(cl-count-if #'oddp '(1 2 3 4 5))      ; → 3
+(cl-count-if #'cl-oddp '(1 2 3 4 5))      ; → 3
 
-;; cl-sort (non-destructive sort)
+;; cl-sort can mutate its input; copy first to preserve the original
 (cl-sort (copy-sequence '(3 1 4 1 5)) #'<)  ; → (1 1 3 4 5)
 
 ;; cl-reduce (like functools.reduce)
@@ -1752,9 +2183,18 @@ if __name__ == "__main__":
 ;; M-x ert RET t RET    (run all tests)
 ;; M-x ert-run-tests-interactively
 
-;; In batch mode (for CI):
-;; emacs --batch -l my-package.el -l my-tests.el -f ert-run-tests-batch-and-exit
+;; In a running Emacs, M-x ert selects and runs tests.
+;; CI can run ERT in a separate batch Emacs process.
 ```
+
+`ert-deftest` registers a named test; it does not run the assertions when
+the file is loaded. Running `test-addition` evaluates its body, and each
+`should` records whether the expression returned non-`nil`.
+`should-error` deliberately evaluates its form and fails if no matching
+error occurs. The `parse-number` function above is an application-defined
+example, not a built-in parser; supply it before running that test.
+Use `with-temp-buffer` inside tests of editing behavior so the tests own
+and clean up their text.
 
 ### Assertions Reference
 
@@ -1764,7 +2204,7 @@ if __name__ == "__main__":
 (should-error FORM)              ; assert FORM signals an error
 (should-error FORM :type 'error-type)  ; assert specific error type
 
-;; For equality testing, should uses equal by default
+;; should checks truthiness; explicitly choose the equality predicate
 (should (equal (my-func 1) '(1 2 3)))
 (should (string= (my-string-func) "expected"))
 (should (= (my-number-func) 42))
@@ -1773,6 +2213,48 @@ if __name__ == "__main__":
 ---
 
 ## 18. Common Patterns
+
+### Reading a Pipeline with `thread-first` and `thread-last`
+
+These built-in macros insert the previous result into the next call.
+They do not create operating-system threads. `thread-last` inserts it as
+that call's last argument, which fits `mapcar` and `seq-filter`:
+
+```elisp
+(require 'seq)
+(require 'cl-lib)
+
+(thread-last '(1 2 3)
+  (seq-filter #'cl-oddp)
+  (mapcar (lambda (n) (* n 10))))
+; → (10 30)
+
+;; The same calls, written without a pipeline:
+(mapcar (lambda (n) (* n 10))
+        (seq-filter #'cl-oddp '(1 2 3)))
+; → (10 30)
+```
+
+First the input is `(1 2 3)`. Filtering odd numbers produces `(1 3)`;
+mapping multiplication by ten then produces `(10 30)`. The macro changes
+how the calls are written; it does not change their return values.
+
+`thread-first` inserts the result as the first argument instead:
+
+```elisp
+(thread-first "abc"
+  (substring 1)
+  upcase)
+; → "BC"
+
+(upcase (substring "abc" 1))       ; → "BC", expanded equivalent
+```
+
+`substring` receives `"abc"` and `1`, yielding `"bc"`; `upcase` then
+receives `"bc"` and yields `"BC"`. Choose the form that matches the
+functions' argument positions, or use explicit intermediate `let*`
+bindings when those positions vary. The names are `thread-first` and
+`thread-last`; Clojure's `->` and `->>` are not core Emacs Lisp names.
 
 ### Advice (Monkey Patching)
 
@@ -1807,7 +2289,7 @@ some_module.some_function = patched_func
 (advice-add 'some-function :before
             (lambda (&rest _) (message "about to call")))
 
-;; after advice: runs after, receives result
+;; after advice: runs after success, receives the ORIGINAL ARGUMENTS
 (advice-add 'some-function :after
             (lambda (&rest _) (message "just called")))
 
@@ -1819,6 +2301,15 @@ some_module.some_function = patched_func
 (advice-add 'some-function :filter-return
             (lambda (result) (* result 2)))
 ```
+
+`:around` advice receives the original function followed by its arguments.
+For an original call `(some-function 2 3)`, `args` is `(2 3)`;
+`(apply orig-fn args)` invokes that original call and stores its result.
+The last expression returns that result so the advice preserves behavior.
+Use `:filter-return` when you need the returned value: `:after` receives
+the original call arguments and its own return value is ignored.
+Prefer a documented hook when the package offers one; use advice for a
+specific behavior that has no suitable extension hook.
 
 ### Hooks
 
@@ -1860,11 +2351,19 @@ def open_file():
 (run-hooks 'my-hook) ; runs all functions in my-hook
 ```
 
+A normal hook is a variable whose value is a list of zero-argument
+functions. `(add-hook 'before-save-hook #'delete-trailing-whitespace)`
+passes the hook's **name** and a function reference; Emacs later invokes
+that function before saving. The final `t` in a buffer-local `add-hook`
+limits the addition to the current buffer. Keep named functions when you
+expect to remove them later, because `remove-hook` needs the same function
+value that was registered.
+
 ### Property Lists (plists)
 
 ```elisp
 ;; A plist is a flat list of key-value pairs
-(setq my-plist '(:name "Alice" :age 30 :city "NYC"))
+(setq my-plist (list :name "Alice" :age 30 :city "NYC"))
 
 (plist-get my-plist :name)          ; → "Alice"
 (plist-put my-plist :age 31)        ; returns new plist
@@ -1876,6 +2375,14 @@ def open_file():
 (put 'my-symbol 'my-property "value")
 (get 'my-symbol 'my-property)       ; → "value"
 ```
+
+`plist-get` scans alternating keys and values: in
+`(:name "Alice" :age 30)`, `:name` pairs with the next element,
+`"Alice"`. A missing key and a stored `nil` both produce `nil`;
+`plist-member` tests presence by returning the tail starting at that key.
+Always retain `plist-put`'s return value: it can reuse existing cells or
+return a new head when adding a key. Use plists for small records with
+keyword fields, alists for explicit pairs, and hash tables for many keys.
 
 ### Generalized Variables (setf)
 
@@ -1900,6 +2407,13 @@ obj.attr = "new"
 ;; You can define your own setf targets with gv-define-setter
 ```
 
+`setf` is a macro that translates a readable access expression into the
+corresponding update. `(setf (gethash key table) value)` expands to code
+that updates that table entry; it does not assign to a temporary result
+of `gethash`. `(setf (point) 100)` moves point through the supported
+setter. Use `setq` for ordinary variable names and `setf` when the left
+side describes a field, element, or other supported place.
+
 ---
 
 ## 19. Debugging
@@ -1920,18 +2434,17 @@ obj.attr = "new"
 
 ### The Debugger
 
-When an error occurs with `debug-on-error` enabled, you enter the **Edebug** debugger:
+When an unhandled error occurs with `debug-on-error` enabled, you enter the
+ordinary Lisp debugger, displaying a backtrace. Edebug is a separate
+stepping debugger that requires instrumenting source definitions:
 
 ```
-Debugger commands:
-  c  - continue
-  d  - step (one expression at a time)
-  b  - set breakpoint
-  u  - remove breakpoint
-  e  - evaluate expression in current context
-  q  - quit debugger
-  r  - return a value
-  l  - list local variables
+Useful Lisp debugger commands:
+  c  - continue (when continuation is possible)
+  d  - step through the next expression
+  e  - evaluate an expression in the selected frame
+  q  - leave the debugger
+  v  - show source for the selected frame
 ```
 
 ### Edebug: Stepping Debugger
@@ -1955,6 +2468,14 @@ Debugger commands:
 ;;   e    - evaluate
 ;;   q    - quit
 ```
+
+Use the ordinary debugger when an unexpected error needs a call stack.
+Use Edebug when you need to watch a calculation develop expression by
+expression. In `my-function` with arguments `2` and `3`, stepping first
+shows `(+ x y)` become `5`, then `result` receive `5`, then `(* result 2)`
+return `10`. Reevaluate the definition normally when finished to remove
+instrumentation. Temporarily bind debugging variables around an operation
+when possible, so troubleshooting does not permanently change the session.
 
 ### Printing Debug Output
 
@@ -1985,6 +2506,14 @@ pprint.pprint(complex_object)
 
 ## 20. Style and Conventions
 
+Emacs Lisp libraries share a running editor, so a package prefix is part
+of making code coexist with other packages. `my-package-count` and
+`other-package-count` name separate symbols even if both libraries count
+items. A doubled separator such as `my-package--cache` communicates that
+callers should treat the name as internal; it does not enforce access
+control. Document public functions so callers know their inputs, return
+values, and changes to buffers or other editor state.
+
 ### Naming Conventions
 
 ```elisp
@@ -2001,11 +2530,11 @@ pprint.pprint(complex_object)
 (defun my-thing-p (x) ...)        ; returns t or nil
 (defun stringp (x) ...)           ; built-in example
 
-;; Destructive functions end in !  (convention, not enforced)
-(defun my-sort! (list) ...)
+;; Destructive built-ins often start with n- or use verbs such as setcar.
+;; A trailing ! is not the usual Emacs Lisp convention.
 
-;; Constants by convention use + delimiters
-(defconst +my-constant+ 42)        ; optional, not universal
+;; Constants normally use the same package prefix as other definitions.
+(defconst my-package-limit 42)
 ```
 
 ### Docstrings
@@ -2044,7 +2573,7 @@ Use seq-filter for: keep elements matching predicate
 Use dolist for:     side effects on each element
 Use cl-loop for:    complex iteration
 
-Use alist for:      small lookup tables (< ~20 items)
+Use alist for:      small, ordered lists of key/value pairs
 Use hash-table for: large lookup tables
 
 Use condition-case for:  catching errors

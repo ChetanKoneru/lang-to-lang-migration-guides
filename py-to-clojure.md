@@ -2,30 +2,30 @@
 
 ## Table of Contents
 
-1. [Mental Model Shift](#mental-model-shift)
-2. [The Environment](#the-environment)
-3. [Basic Syntax](#basic-syntax)
-4. [Data Types](#data-types)
-5. [Variables and Binding](#variables-and-binding)
-6. [Functions](#functions)
-7. [Control Flow](#control-flow)
-8. [Collections](#collections)
-9. [Sequences and Lazy Evaluation](#sequences-and-lazy-evaluation)
-10. [Destructuring](#destructuring)
-11. [Namespaces and Modules](#namespaces-and-modules)
-12. [Macros](#macros)
-13. [Concurrency](#concurrency)
-14. [Protocols and Multimethods](#protocols-and-multimethods)
-15. [Error Handling](#error-handling)
-16. [Java Interop](#java-interop)
-17. [I/O and Side Effects](#io-and-side-effects)
-18. [Testing](#testing)
-19. [Build Tools and Dependencies](#build-tools-and-dependencies)
-20. [Common Patterns and Idioms](#common-patterns-and-idioms)
-21. [Transducers](#transducers)
-22. [core.async](#coreasync)
-23. [Debugging and REPL](#debugging-and-repl)
-24. [Style and Conventions](#style-and-conventions)
+1. [Mental Model Shift](#1-mental-model-shift)
+2. [The Environment](#2-the-environment)
+3. [Basic Syntax](#3-basic-syntax)
+4. [Data Types](#4-data-types)
+5. [Variables and Binding](#5-variables-and-binding)
+6. [Functions](#6-functions)
+7. [Control Flow](#7-control-flow)
+8. [Collections](#8-collections)
+9. [Sequences and Lazy Evaluation](#9-sequences-and-lazy-evaluation)
+10. [Destructuring](#10-destructuring)
+11. [Namespaces and Modules](#11-namespaces-and-modules)
+12. [Macros](#12-macros)
+13. [Concurrency](#13-concurrency)
+14. [Protocols and Multimethods](#14-protocols-and-multimethods)
+15. [Error Handling](#15-error-handling)
+16. [Java Interop](#16-java-interop)
+17. [I/O and Side Effects](#17-io-and-side-effects)
+18. [Testing](#18-testing)
+19. [Build Tools and Dependencies](#19-build-tools-and-dependencies)
+20. [Common Patterns and Idioms](#20-common-patterns-and-idioms)
+21. [Transducers](#21-transducers)
+22. [core.async](#22-coreasync)
+23. [Debugging and REPL](#23-debugging-and-repl)
+24. [Style and Conventions](#24-style-and-conventions)
 
 ---
 
@@ -52,6 +52,25 @@ my_list[0] = 99        # mutates my_list
 (assoc my-list 0 99)   ; → [99 2 3]   (new vector, my-list unchanged)
 ;; my-list is still [1 2 3]
 ```
+
+### Follow the old and new values
+
+A **value** is the data at one moment. A **binding** gives a name to a value.
+An immutable operation returns a new value; it does not move the old name to
+that value for you. Use the returned value in the next expression:
+
+```clojure
+(let [before [10 20]
+      after (conj before 30)]
+  [before after])
+; => [[10 20] [10 20 30]]
+```
+
+First, `before` names the two-element vector. Next, `conj` returns a vector
+with one more element, and `after` names it. Both values remain usable.
+Persistent means old versions remain available; it does not mean saved to disk.
+Java objects obtained through interop can still be mutable, so the guarantee
+here concerns Clojure's persistent collections.
 
 ### The Three Pillars
 
@@ -111,14 +130,13 @@ clj --version
 The Clojure REPL (Read-Eval-Print Loop) is central to the development workflow. Unlike Python's REPL which is mostly for quick tests, Clojure developers write entire programs interactively through the REPL:
 
 ```bash
-# Start a REPL
 clj
+```
 
-# You'll see:
-# Clojure 1.11.1
-# user=>
+At the REPL, enter the expressions after the prompt. The lines below show
+an example session, including the returned values:
 
-# Evaluate expressions:
+```text
 user=> (+ 1 2 3)
 6
 user=> (str "Hello, " "World!")
@@ -128,6 +146,26 @@ user=> (def x 42)
 user=> x
 42
 ```
+
+### Reading the examples in this guide
+
+Enter each complete Clojure expression at the REPL, without the `user=>`
+prompt. A comment beginning `; =>` shows the returned value. Printing is a
+separate action: `println` writes text and then returns `nil`.
+
+```clojure
+(+ 2 3)             ; => 5
+(str "sum=" (+ 2 3)) ; => "sum=5"
+(println "sum=" 5)   ; prints: sum= 5
+                    ; returns: nil
+```
+
+A REPL may therefore display both printed text and `nil`. Definitions such as
+`def` normally display a Var reference such as `#'user/x`; evaluating `x`
+afterward shows its value. A code block containing `...`, application functions
+such as `fetch-user`, or a named source file is a template that needs that
+application context. Small examples with all inputs supplied can be evaluated
+on their own. Keep definitions from a section in the same REPL namespace.
 
 ### Project Structure
 
@@ -153,7 +191,8 @@ my-project/
  :aliases
  {:test {:extra-paths ["test"]
          :extra-deps {io.github.cognitect-labs/test-runner
-                      {:git/tag "v0.5.1" :git/sha "dfb30dd"}}}
+                      {:git/tag "v0.5.1" :git/sha "dfb30dd"}}
+         :main-opts ["-m" "cognitect.test-runner"]}
   :dev {:extra-deps {nrepl/nrepl {:mvn/version "1.0.0"}}}}}
 ```
 
@@ -236,7 +275,8 @@ for i in range(5): ...  # statement
 
 ### Prefix Notation
 
-All operators are functions called in prefix form:
+Arithmetic and comparison operators are functions called in prefix form.
+Short-circuiting constructs such as `and` and `or` are macros:
 
 ```python
 # Python - infix operators
@@ -259,9 +299,47 @@ Arithmetic never has ambiguity:
 ```
 
 ```clojure
-(+ 2 (* 3 4))    ; = 14, obviously
-(* (+ 2 3) 4)    ; = 20, obviously
+(+ 2 (* 3 4))    ; = 14: multiply first, then add
+(* (+ 2 3) 4)    ; = 20: add first, then multiply
 ```
+
+### Read the delimiters before reading the names
+
+A **form** is a piece of Clojure source that the reader recognizes as one unit.
+Parentheses group a call, square brackets hold vector data or bindings, and
+braces hold map entries. The same bracket shape can have a different role
+because the surrounding form decides how to interpret it.
+
+```clojure
+(+ 2 (* 3 4))                    ; => 14
+[2 (+ 3 4)]                     ; => [2 7]
+{:name "Ada" :score (+ 2 3)}     ; => {:name "Ada", :score 5}
+(let [score 5] (+ score 1))      ; => 6
+```
+
+In the first form, evaluate `(* 3 4)` to get `12`, then call `(+ 2 12)`.
+In the last form, `[score 5]` is a binding vector: a name followed by its value.
+The body `(+ score 1)` uses that name and supplies the result of the `let`.
+`let`, `if`, and `def` have evaluation rules of their own; they are not
+ordinary functions. For example, `if` evaluates only the chosen branch.
+
+A **symbol** names something to look up. A **keyword** is a value that names
+itself. Quoting with `'` asks for data rather than evaluating the next form:
+
+```clojure
+(let [label "Ada"]
+  [label :label 'label])         ; => ["Ada" :label label]
+'(+ 1 2)                        ; => (+ 1 2), a list of data
+(+ 1 2)                         ; => 3, the evaluated call
+(= :name "name")                ; => false
+(get {:name "Ada"} "name")      ; => nil: different keys
+```
+
+The punctuation is part of the reader syntax: `#{...}` creates a set,
+`#"..."` creates a regular expression, and `#(...)` creates an anonymous
+function. These three uses of `#` are different constructs, not interchangeable
+ways to quote text. Strings always use double quotes; `'hello` is a quoted
+symbol, not a string.
 
 ### Literals
 
@@ -334,7 +412,7 @@ Keywords have no Python equivalent but are extremely common in Clojure. They are
 #_(this entire form is ignored
    even if it spans multiple lines)
 
-;; Rich comment block — code you keep but don't ship
+;; Rich comment block — source retained for REPL experiments, not evaluated
 ;; Convention for REPL experiments at the bottom of files
 (comment
   (start-server! {:port 3000})
@@ -381,7 +459,7 @@ Commas are whitespace in Clojure:
 
 ```clojure
 ;; Integer arithmetic is exact
-(+ 1000000000 2000000000)  ; → 3000000000 (no overflow with N suffix)
+(+ 1000000000 2000000000)  ; → 3000000000 (within Long range)
 
 ;; Use N for arbitrary precision
 (* 1000000000N 1000000000N) ; → 1000000000000000000N
@@ -411,6 +489,25 @@ Commas are whitespace in Clojure:
 (even? 4)           ; → true
 (odd? 3)            ; → true
 ```
+
+### Exact numbers and numeric conversion
+
+A ratio such as `1/3` keeps a numerator and denominator. A decimal literal
+without a suffix, such as `0.1`, is a floating point approximation. Choose an
+exact representation when the calculation requires it; converting an already
+rounded double afterward does not recover the original decimal intent.
+
+```clojure
+[(/ 1 2) (/ 1.0 2)]  ; => [1/2 0.5]
+(+ 0.1M 0.2M)        ; => 0.3M
+(quot 7 2)           ; => 3
+(rem 7 2)            ; => 1
+```
+
+`/` means division, `quot` gives the truncated integer quotient, and `rem`
+gives the remainder. Ordinary fixed-width integer arithmetic can overflow;
+use `N` literals or the promoting operators `+'` and `*'` when larger integers
+are required. Numeric suffixes are part of the literal, not function calls.
 
 ### Strings
 
@@ -492,7 +589,7 @@ Critical difference from Python:
 (if nil "yes" "no")   ; → "no"
 (if false "yes" "no") ; → "no"
 
-;; This matches Emacs Lisp behavior
+;; Empty collections are truthy in Clojure too
 ;; Python: 0, "", [], {}, 0.0, set() are all falsy
 ;; Clojure: only nil and false are falsy
 ```
@@ -548,8 +645,27 @@ def foo():
 ;; Unlike Python, you can't reassign a let binding:
 (let [x 10]
   (def x 20)   ; BAD - don't do this
-  x)           ; → 20 but this is terrible style
+  x)           ; → 10: the local x still wins over the namespace Var
 ```
+
+### A binding vector is a sequence of name/value pairs
+
+Read `[x 10 y (* x 2)]` as “bind `x` to `10`, then bind `y` to twice `x`.”
+There is no assignment operator between each name and value. The body may have
+several expressions; its last expression is the returned value.
+
+```clojure
+(let [x 10
+      y (* x 2)]
+  (str "temporary: " y) ; evaluated, but this value is not returned
+  [x y])               ; => [10 20]
+```
+
+`def` creates or updates a namespace Var. A local binding in `let` is a
+different name lookup and cannot be reassigned by `def`. Use another binding
+to name the next value, or an atom when the program needs changing shared state.
+`@counter` is reader shorthand for `(deref counter)`: read the current value
+inside the reference. It is not an ordinary dereference of every Clojure value.
 
 ### Destructuring in let
 
@@ -653,6 +769,33 @@ def greet(name, greeting="Hello"):
 (greet "Bob" "Hi")        ; → "Hi, Bob!"
 ```
 
+### Read a function definition from left to right
+
+`defn` takes the function name, an optional documentation string, a parameter
+vector, and a body. Parameters are local bindings. There is no `return`
+keyword: the body's last expression supplies the result.
+
+```clojure
+(defn add-tax [price tax]
+  (let [total (+ price tax)]
+    total))
+(add-tax 10 2)                  ; => 12
+((fn [price] (+ price 2)) 10)    ; => 12
+(#(+ % 2) 10)                   ; => 12
+```
+
+The last two calls use equivalent anonymous functions. In `#(+ % 2)`, `%`
+means the first argument; `%1` means the same thing and `%2` means the second.
+Use `(fn [item] ...)` when naming parameters makes the expression easier to
+read. Nested `#(...)` shorthand is not supported; use named `fn` parameters
+for an inner function. A zero-argument function is `(fn [] "Hello")` or
+`#(str "Hello")`; `#"Hello"` is a regex, which cannot serve as that function.
+
+A function's **arity** is how many arguments it accepts. `[a b]` accepts two;
+`[a & more]` accepts one required argument and gathers the rest into `more`.
+Calling with the wrong arity raises an error rather than filling missing
+parameters automatically.
+
 ### Parameter Variations
 
 ```clojure
@@ -723,11 +866,11 @@ total = sum(numbers)
 (reduce + numbers)              ; → 15
 (reduce + 0 numbers)            ; → 15 (with initial value)
 
-;; These return lazy sequences, not concrete lists
+;; map and filter return lazy sequences; reduce returns the accumulated value
 ;; Usually that's fine — they behave like sequences
 
 ;; apply: spread a collection as arguments
-(apply + [1 2 3 4 5])   ; → 15  (like Python's sum(*args))
+(apply + [1 2 3 4 5])   ; → 15  (like calling a function with Python's *args)
 (apply str ["a" "b" "c"]) ; → "abc"
 
 ;; comp: function composition
@@ -742,6 +885,31 @@ total = sum(numbers)
 ;; from functools import partial
 ;; add5 = partial(operator.add, 5)
 ```
+
+### Trace map, filter, and reduce separately
+
+A higher-order function takes or returns a function. Pass `inc`, the function
+value, when a transformation needs it. `(inc 4)` calls that function now and
+produces the number `5`, which is a different kind of argument.
+
+```clojure
+(mapv inc [1 2 3])                    ; => [2 3 4]
+(vec (filter even? [2 3 4]))          ; => [2 4]
+(reduce + 0 [2 4])                   ; => 6
+```
+
+`mapv` calls `inc` once for each input and collects results in a vector.
+`filter` keeps inputs for which its predicate returns a truthy result.
+`reduce` starts with `0`, then calls `(+ 0 2)` to get `2`, then `(+ 2 4)` to
+get `6`. The accumulator is the result passed from one reduction step to the
+next. An explicit initial value also defines the result for empty input:
+`(reduce + 0 [])` returns `0`.
+
+`apply` solves a different problem: `(apply + [2 3 4])` calls `(+ 2 3 4)`.
+It spreads the final collection into arguments. `partial` saves leading
+arguments for a later call: `((partial + 2) 3)` is `(+ 2 3)`, or `5`.
+`comp` builds a function that runs right to left:
+`((comp str inc) 4)` is `(str (inc 4))`, returning `"5"`.
 
 ### Closures
 
@@ -792,12 +960,12 @@ result = (pd.DataFrame(data)
 
 ```clojure
 ;; Without threading — nested, read inside-out
-(sort (filter #(> % 2) (map #(* % 2) [1 2 3 4 5])))
+(sort (filter #(> % 4) (map #(* % 2) [1 2 3 4 5])))
 
 ;; With -> (thread-first): inserts as FIRST argument
-(-> [1 2 3 4 5]
-    (map #(* % 2) ,,,)   ; doesn't work well here
-    ...)
+(-> {:age 30}
+    (assoc :name "Alice")
+    (update :age inc))   ; => {:age 31, :name "Alice"}
 
 ;; With ->> (thread-last): inserts as LAST argument — use for sequences
 (->> [1 2 3 4 5]
@@ -830,6 +998,71 @@ result = (pd.DataFrame(data)
         :name
         clojure.string/upper-case)  ; → nil (short-circuits at :user)
 ```
+### How `->` and `->>` insert the previous value
+
+Both macros pass the previous value into the next call. They rewrite code;
+they do not create threads or run steps concurrently. The difference is the
+argument position where each macro inserts that value.
+
+`->` inserts the value as the **first argument after the function name**:
+
+```clojure
+(-> {:name "Ada"}
+    (assoc :age 31)
+    (update :age inc)
+    :age)
+; => 32
+
+;; The same ordinary nested calls:
+(:age (update (assoc {:name "Ada"} :age 31) :age inc))
+; => 32
+```
+
+1. `(assoc {:name "Ada"} :age 31)` produces `{:name "Ada" :age 31}`.
+2. `(update {:name "Ada" :age 31} :age inc)` produces age `32`.
+3. `(:age {:name "Ada" :age 32})` returns `32`.
+
+`assoc` has the shape `(assoc MAP KEY VALUE)`, so the map belongs first.
+A bare step such as `:age` or `inc` is treated as a one-argument call.
+
+`->>` inserts the value as the **last argument**:
+
+```clojure
+(->> [1 2 3]
+     (map inc)
+     (filter even?)
+     (into []))
+; => [2 4]
+
+;; The same ordinary nested calls:
+(into [] (filter even? (map inc [1 2 3])))
+; => [2 4]
+```
+
+1. `(map inc [1 2 3])` produces the sequence `(2 3 4)` when consumed.
+2. `(filter even? '(2 3 4))` keeps `(2 4)`.
+3. `(into [] '(2 4))` collects those values into `[2 4]`.
+
+`map` has the shape `(map FUNCTION COLLECTION)`, so the collection belongs
+last. Choose by the signatures of the functions in your pipeline: `assoc`,
+`update`, and string functions commonly fit `->`; `map`, `filter`, and `reduce`
+commonly fit `->>`. This is an argument-position rule, not a rule about the
+value's type. `(-> [1 2] (conj 3))` works because `conj` takes its collection
+first. `(->> [1 2] (map inc))` works because `map` takes its collection last.
+
+If positions change between steps, `as->` gives the intermediate value a name:
+
+```clojure
+(as-> [1 2 3] value
+  (map inc value)
+  (conj (vec value) 9))
+; => [2 3 4 9]
+```
+
+`value` first names the input vector, then the mapped sequence, then the final
+vector. Use this explicit name when insertion at one fixed position would make
+the calls incorrect or hard to follow.
+
 
 ---
 
@@ -983,6 +1216,46 @@ for item in collection:
         y [:a :b]]
   (println x y))
 ```
+### Which expressions run, and what comes back?
+
+Only `nil` and `false` are false in a condition. Zero, empty strings, empty
+vectors, and empty maps are all true. `if` accepts one expression per branch;
+wrap several expressions in `do` when needed. `do` returns its last value.
+
+```clojure
+(if [] :present :absent)       ; => :present
+(if false :yes)               ; => nil (else may be omitted)
+(if true
+  (do (str "not printed") :done)
+  :skipped)                   ; => :done
+(cond (< 3 0) :negative
+      (zero? 3) :zero
+      :else :positive)        ; => :positive
+```
+
+`cond` reads test/result pairs from top to bottom and evaluates only the result
+for the first truthy test. `:else` is a truthy keyword used by convention for
+the final fallback. If no test matches, `cond` returns `nil`. `case` compares
+against literal alternatives, so use `cond` for ranges or predicate tests.
+
+For `loop`/`recur`, trace the bindings rather than looking for mutation:
+
+```clojure
+(loop [remaining [2 3]
+       total 0]
+  (if (empty? remaining)
+    total
+    (recur (rest remaining) (+ total (first remaining)))))
+; => 5
+```
+
+The binding states are `[[2 3] 0]`, then `[(3) 2]`, then `[() 5]`.
+Each `recur` supplies one next value per loop binding, computed from the old
+bindings. It must be in tail position: its result must be the whole result of
+the branch. You cannot place another calculation after `recur` or recur across
+a `try` boundary. Use `doseq` for repeated effects, `map` for new values, and
+`reduce` when a running result expresses the operation directly.
+
 
 ---
 
@@ -1093,7 +1366,7 @@ d.items()
 (merge {:a 1} {:b 2} {:a 99})              ; → {:a 99 :b 2}
 (assoc-in person [:address :city] "NYC")   ; → nested assoc
 (update person :age inc)                    ; → apply fn to value
-(update-in person [:stats :score] + 10)    ; → nested update
+(update-in person [:stats :score] (fnil + 0) 10) ; missing score starts at 0
 
 ;; Query
 (contains? person :name)   ; → true  (key exists)
@@ -1110,6 +1383,54 @@ d.items()
 (get-in {:user {:name "Alice" :scores [10 20 30]}} [:user :scores 1])
 ; → 20
 ```
+
+### Read, replace, or transform a map value
+
+`get` reads a value, `assoc` supplies a replacement value, and `update` computes
+a replacement from the old value. All three take the map first. Here each
+expression starts from the same input map:
+
+```clojure
+(let [person {:name "Ada" :age 30}]
+  [(get person :age)
+   (assoc person :age 31)
+   (update person :age + 2)
+   person])
+; => [30 {:name "Ada", :age 31} {:name "Ada", :age 32}
+;     {:name "Ada", :age 30}]
+```
+
+`(update person :age + 2)` looks up `30`, calls `(+ 30 2)`, then associates
+`32` at `:age`. It is equivalent here to
+`(assoc person :age (+ (get person :age) 2))`.
+The original `person` remains unchanged.
+
+A default supplied to `get` applies to an **absent key**, not a present `nil`:
+
+```clojure
+(get {} :score 0)                  ; => 0
+(get {:score nil} :score 0)        ; => nil
+(contains? {:score nil} :score)    ; => true
+(update {} :score (fnil inc 0))    ; => {:score 1}
+```
+
+`fnil` returns a wrapper that replaces a `nil` argument with the given default
+before calling the function. Without it, incrementing a missing score would
+try to call `(inc nil)`, which fails.
+
+An `-in` operation follows a path of keys or indexes through nested data:
+
+```clojure
+(get-in {:users [{:score 10}]} [:users 0 :score]) ; => 10
+(update-in {:users [{:score 10}]} [:users 0 :score] + 5)
+; => {:users [{:score 15}]}
+```
+
+Read the path as “the `:users` value, its element at index `0`, then its
+`:score` value.” Maps and sets do not promise insertion or sorted iteration
+order. Treat displayed entry order as incidental; compare their values with
+`=`. `contains?` checks keys or indexes, so `(contains? [10 20] 1)` is `true`
+because index `1` exists, regardless of the elements' values.
 
 ### Sets
 
@@ -1147,6 +1468,25 @@ s1 - s2            # difference
 (set [1 2 2 3 3 3])     ; → #{1 2 3}  (deduplication!)
 (into #{} [1 2 2 3])    ; → #{1 2 3}
 ```
+
+### The target collection controls how values are added
+
+`conj` adds at the collection's natural insertion point. It appends to a
+vector, prepends to a list, and adds a member to a set. `into` repeatedly
+conjoins source elements into a destination collection:
+
+```clojure
+(conj [1 2] 3)        ; => [1 2 3]
+(conj '(1 2) 3)       ; => (3 1 2)
+(into [] '(1 2 3))    ; => [1 2 3]
+(into '() [1 2 3])    ; => (3 2 1)
+(into {} [[:a 1] [:b 2]]) ; => {:a 1, :b 2}
+```
+
+The last example works because each input is a key/value pair. Do not assume
+`into` preserves order for every destination type. If membership must work for
+`nil` or `false` elements too, use `contains?` on a set: using a set as a
+predicate returns the matching element, and those two elements are falsy.
 
 ### Nested Data Manipulation
 
@@ -1208,7 +1548,7 @@ first_five = list(itertools.islice(squares(), 5))
 (range 2 10)      ; → (2 3 4 5 6 7 8 9)
 (range 0 10 2)    ; → (0 2 4 6 8)  with step
 
-;; Sequence operations (all return lazy seqs)
+;; Sequence and collection operations (return types vary)
 (map f coll)          ; transform every element
 (filter pred coll)    ; keep elements matching pred
 (remove pred coll)    ; remove elements matching pred
@@ -1230,6 +1570,43 @@ first_five = list(itertools.islice(squares(), 5))
 (zipmap keys vals)    ; create map from key/val seqs
 ```
 
+### A collection and a sequence view are different ideas
+
+A collection stores values with its own access rules. A **sequence** provides
+an ordered traversal of values using `first` and `rest`, regardless of whether
+the source is a vector, a list, or a map. `seq` returns a sequence view when
+there is at least one element, and `nil` otherwise.
+
+```clojure
+(seq [10 20])             ; => (10 20)
+(seq [])                  ; => nil
+(rest [10])               ; => ()
+(next [10])               ; => nil
+(mapv inc [1 2 3])        ; => [2 3 4], computed now
+(vec (take 3 (iterate inc 10))) ; => [10 11 12]
+```
+
+`map` and `filter` return lazy sequences: the transformation waits until
+something consumes the result. `mapv`, `into`, and `reduce` consume their input
+now. `sort` needs all its input before it can deliver sorted results; functions
+such as `group-by` and `frequencies` return maps rather than lazy sequences.
+“Sequence function” does not mean “every function is lazy.”
+
+For the final example, `iterate` describes `10`, then `(inc 10)`, then
+`(inc 11)`, and so on. `take` limits consumption to three values, and `vec`
+collects them. Calling `vec`, `count`, or `doall` on an unbounded infinite
+sequence never finishes.
+
+Lazy sequences cache realized values. Reusing one can reuse those cached
+results; keeping its head reachable can retain them in memory. Creating a new
+`map` expression creates a new computation. Implementations may also compute
+chunks ahead, so taking one item does not guarantee one call to the mapping
+function. Keep mapping functions pure; use `doseq` or `run!` for effects.
+
+For a file reader, consume `line-seq` inside `with-open`; otherwise later
+realization could try to read a closed file. Laziness controls *when* work
+happens, including when exceptions and effects occur.
+
 ### Realizing Lazy Sequences
 
 ```clojure
@@ -1244,8 +1621,7 @@ first_five = list(itertools.islice(squares(), 5))
 
 ;; WARNING: don't hold onto the head of a lazy seq
 ;; This causes memory issues (lazy seq gets materialized in memory):
-(let [s (range 1000000)]
-  (last s))   ; fine — s is not held
+(last (map inc (range 1000000))) ; => 1000000; no saved head needed
 ```
 
 ### Common Sequence Patterns
@@ -1308,7 +1684,9 @@ Clojure's destructuring is more powerful than Python's tuple unpacking:
 # Python
 a, b, c = [1, 2, 3]
 first, *rest = [1, 2, 3, 4]
-{name, age} = person  # doesn't exist in Python
+# {name, age} = person  # Not valid Python syntax; use explicit lookups instead.
+name = person["name"]
+age = person["age"]
 ```
 
 ```clojure
@@ -1357,6 +1735,39 @@ first, *rest = [1, 2, 3, 4]
 (greet {:name "Smith" :title "Prof."})   ; → "Prof. Smith"
 (greet {:name "Jones"})                   ; → "Dr. Jones"
 ```
+### Read a destructuring pattern as a set of bindings
+
+Destructuring extracts names from a value; it does not check whether the value
+matches a complete schema. The outer binding vector in `let` still alternates
+binding form and value. A binding form can itself be a vector or map.
+
+```clojure
+(let [[first-item second-item & remaining :as all] [10 20 30 40]]
+  [first-item second-item remaining all])
+; => [10 20 (30 40) [10 20 30 40]]
+
+(let [{local-name :name :keys [age] :or {age 18} :as person}
+      {:name "Ada"}]
+  [local-name age person])
+; => ["Ada" 18 {:name "Ada"}]
+```
+
+In the vector pattern, bind the first two positions, collect the rest after
+`&`, and bind the original vector with `:as`. In the map pattern,
+`local-name :name` means “bind `local-name` from key `:name`.” The direction is
+local name first, lookup key second. `:keys [age]` abbreviates `{age :age}`;
+`:or {age 18}` uses the local name `age`, not the keyword `:age`.
+
+```clojure
+(let [{:keys [age] :or {age 18}} {:age nil}] age) ; => nil
+(let [[a b] [10]] [a b])                       ; => [10 nil]
+```
+
+Defaults apply when a key is absent, not when it contains `nil`. Missing
+sequential positions also bind `nil`; destructuring is not validation. `_` is
+an ordinary binding name conventionally used for an ignored value. Validate
+required fields separately when the application needs them.
+
 
 ---
 
@@ -1417,6 +1828,29 @@ import myproject.utils as utils
 (require '[my.namespace :reload])   ; reload after changes
 ```
 
+### An alias changes how you write a qualified name
+
+At a REPL, this loads a namespace and gives it a short alias:
+
+```clojure
+(require '[clojure.string :as str])
+(str/upper-case "Ada")             ; => "ADA"
+(str "Hello, " "Ada")              ; => "Hello, Ada"
+```
+
+The quote in `require` passes the vector as data instead of evaluating its
+symbols. In an `ns` declaration's `(:require [...])` clause, omit that quote:
+`ns` already treats the clause as declaration syntax. `:as str` lets
+`str/upper-case` resolve to `clojure.string/upper-case`; the unqualified `str`
+function still means `clojure.core/str`.
+
+`:refer [join]` brings a particular Var into unqualified lookup. Prefer aliases
+when they make the source of a name easier to see. A library dependency makes
+code available on the classpath; `require` loads its namespace into this
+process. Neither one substitutes for the other. A namespace such as
+`my-app.core` normally lives at `src/my_app/core.clj` when `src` is a source
+path: namespace hyphens become underscores in file names.
+
 ### The ns-map and Vars
 
 ```clojure
@@ -1442,13 +1876,42 @@ import myproject.utils as utils
 
 Macros are code transformations at compile time. Clojure macros are more powerful and natural than Python decorators:
 
+### Why a macro can do what a function cannot
+
+Ordinary function arguments are evaluated before the function runs. A macro
+receives the unevaluated forms and returns replacement code. That lets it
+control which forms run and introduce bindings around them.
+
+```clojure
+(defmacro when-positive [number & body]
+  `(when (pos? ~number)
+     ~@body))
+
+(when-positive 2 (+ 10 20)) ; => 30
+(when-positive 0 (/ 1 0))   ; => nil: division is never evaluated
+```
+
+Read `& body` as a sequence of all remaining source forms. The backtick starts
+a code template. `~number` inserts one supplied form into that template.
+`~@body` inserts the body forms individually, rather than as one extra list.
+For `(when-positive 2 (+ 10 20))`, the meaningful expanded code is
+`(when (pos? 2) (+ 10 20))`; `when` itself then expands to an `if` with a `do`.
+Expansion may show fully qualified names such as `clojure.core/when`.
+
+Macros must avoid accidentally evaluating an argument twice. Bind a form once
+when its value is needed repeatedly. A name ending in `#` inside a syntax-quote
+asks Clojure to generate a fresh local name, avoiding collisions with caller
+bindings. Use `macroexpand-1` on quoted input to inspect a transformation;
+quoting prevents the example from running before it can be expanded. Prefer an
+ordinary function when you only need to transform values.
+
 ### Why Macros
 
 ```python
 # Python - you cannot define new syntax
 # This is impossible in Python:
-with-retry 3:
-    risky_operation()
+# with-retry 3:          # Illustrative syntax, not valid Python.
+#     risky_operation()
 
 # Python decorators work on functions only
 @retry(times=3)
@@ -1460,19 +1923,26 @@ def risky_operation():
 ;; Clojure - you can define any syntax
 (defmacro with-retry [n & body]
   `(loop [attempts# ~n]
-     (when (pos? attempts#)
-       (try
-         ~@body
-         (catch Exception e#
-           (if (= attempts# 1)
-             (throw e#)
-             (recur (dec attempts#))))))))
+     (let [outcome# (try
+                      [:ok (do ~@body)]
+                      (catch Exception error# [:error error#]))]
+       (if (= :ok (first outcome#))
+         (second outcome#)
+         (if (> attempts# 1)
+           (recur (dec attempts#))
+           (throw (second outcome#)))))))
 
 ;; Now use it like a language construct:
 (with-retry 3
   (risky-operation)
   (do-more-work))
 ```
+
+The retry example expects a positive attempt count. Each attempt returns a
+success/error pair from `try`, then decides whether to recur *outside* `try`.
+A successful body runs once per attempt and its final value is returned.
+Retries repeat effects too; only retry operations whose repeated execution is
+acceptable for the application.
 
 ### The Backquote Template
 
@@ -1588,8 +2058,8 @@ with ThreadPoolExecutor() as executor:
 ;; Run multiple things in parallel
 (defn parallel-fetch [urls]
   (->> urls
-       (map #(future (fetch-url %)))
-       (map deref)))   ; deref blocks, but fetches run in parallel
+       (mapv #(future (fetch-url %)))
+       (mapv deref)))  ; create all futures, then wait for results
 ```
 
 ### Promises
@@ -1668,6 +2138,45 @@ with lock:
 @agent-state   ; → {:count 1 :log ["event-1"] :done true}
 ```
 
+### Separate changing state from background work
+
+An atom holds one current value. A future runs a computation. A promise is a
+place to deliver one result. These tools solve different problems even though
+`@` reads all three. Reading an atom returns its current snapshot immediately;
+reading an unfinished future or promise waits for its result.
+
+```clojure
+(let [counter (atom 0)
+      jobs (mapv (fn [_] (future (swap! counter inc))) (range 3))]
+  (doseq [job jobs] @job)
+  @counter)
+; => 3
+
+(let [answer (promise)]
+  (deliver answer 42)
+  @answer)
+; => 42
+```
+
+`mapv` creates all three futures eagerly. Then `doseq` dereferences every future
+to wait for completion. Finally `@counter` reads the completed count. A lazy
+`map` of futures would start them only as that sequence is consumed; prefer
+`mapv` when you mean “start all these jobs now.” A promise accepts one delivered
+value; later delivery attempts do not replace it.
+
+`swap!` may call its update function more than once when concurrent updates
+compete. Compute the new value with a pure function; do not send email, write a
+file, or charge a payment inside it. The final atom update is atomic, not all
+effects surrounding that update. STM transaction bodies can also retry, so keep
+irreversible I/O outside `dosync`.
+
+For multiple related refs, `dosync` commits their changes together. An agent
+queues actions and applies them serially to its own value; `send` returning
+does not mean the action finished. `await` waits for queued work, and
+`agent-error` inspects an action failure. A timeout from `(deref f 100 :timeout)`
+limits the wait, not the computation's lifetime or side effects. Plan cancellation
+and exception handling when background work becomes part of an application.
+
 ### core.async Channels (Brief Preview)
 
 ```clojure
@@ -1744,7 +2253,7 @@ class Circle(Drawable):
 
 ;; Usage
 (def c (->Circle 5))
-(draw c)          ; → "Drawing circle r=5"
+(draw c)          ; prints: Drawing circle r=5; returns nil
 (area c)          ; → 78.539...
 
 ;; Extend existing types (like Python monkey-patching but structured)
@@ -1753,7 +2262,7 @@ class Circle(Drawable):
   (draw [s] (println s))
   (area [s] 0))
 
-(draw "hello")   ; → "hello"
+(draw "hello")   ; prints: hello; returns nil
 ```
 
 ### Multimethods (Open Dispatch)
@@ -1802,6 +2311,43 @@ def speak(animal):
 (defmethod collision-handler [:circle :rect] [a b]
   (resolve-circle-rect a b))
 ```
+
+### Follow a protocol call and a multimethod call
+
+A protocol declares named operations. Each implementation supplies those
+operations for a type. The first parameter is the value used to choose the
+implementation, so `(area shape)` replaces a method call such as `shape.area()`.
+`this` is a normal parameter name, not a reserved keyword; `_` marks an unused
+parameter by convention. Fields from a `defrecord` are available by name in
+its method bodies.
+
+`defrecord` also creates two constructor functions: `->Circle` takes fields in
+declaration order, and `map->Circle` takes a map. The arrow in `->Circle` is
+part of the generated function's name, not the `->` threading macro. Records
+have a named type and support map lookup; plain maps often suffice when only
+storing data. Protocols are open to extension and do not provide a sealed
+hierarchy or an exhaustive check of implementations.
+
+For a multimethod, a dispatch function computes a value that selects a method:
+
+```clojure
+(defmulti delivery-cost :method)
+(defmethod delivery-cost :pickup [_] 0)
+(defmethod delivery-cost :post [{:keys [weight]}] (* 2 weight))
+(defmethod delivery-cost :default [_] :unknown-method)
+
+(delivery-cost {:method :post :weight 3}) ; => 6
+(delivery-cost {:method :pickup})         ; => 0
+(delivery-cost {:method :courier})        ; => :unknown-method
+```
+
+First `:method` looks itself up in the argument map and returns `:post`.
+That selects the `:post` method. The method then receives the original map,
+extracts `weight`, and returns `(* 2 3)`, or `6`. `:default` is the fallback
+method. Without a matching method or fallback, the call throws an exception.
+Use a protocol for behavior selected by the first argument's type; use a
+multimethod when the choice depends on data, several arguments, or a hierarchy
+of dispatch values.
 
 ### Records vs Maps
 
@@ -1884,6 +2430,28 @@ raise RuntimeError({"code": 404, "message": "not found"})
     (ex-data e)))    ; → {:code 404}
 ```
 
+### An exception is a value until you throw it
+
+`ex-info` creates an exception with a message and data map. `throw` interrupts
+the normal return path. `catch` binds the thrown exception if its class matches;
+the matching catch body's final expression becomes the value of `try`.
+
+```clojure
+(try
+  (throw (ex-info "Missing user" {:user-id 7}))
+  (catch clojure.lang.ExceptionInfo error
+    [(.getMessage error) (:user-id (ex-data error))]))
+; => ["Missing user" 7]
+```
+
+First the exception is constructed, then thrown, then caught and inspected.
+`finally` runs for cleanup on both success and failure, but its value does not
+replace the normal result of `try`. Catch specific exceptions before broad
+ones. Returning `nil` or `{:error ...}` is a separate convention for expected
+failure; callers must branch on that convention explicitly. A nonempty error
+map is truthy, so `(if result ...)` alone cannot distinguish such an error map
+from a successful result map.
+
 ### Error Handling Patterns
 
 ```clojure
@@ -1923,7 +2491,7 @@ raise RuntimeError({"code": 404, "message": "not found"})
 Clojure has seamless Java interop, giving access to the entire Java ecosystem:
 
 ```python
-# Python - no Java interop (obviously)
+# JVM interop is part of the Clojure runtime
 # But the concepts map to:
 # - import java.util.Date  →  calling obj.method()
 # - new Date()             →  constructors
@@ -1974,8 +2542,42 @@ Integer/MAX_VALUE            ; Integer.MAX_VALUE
 (class "hello")              ; → java.lang.String
 
 ;; Access fields
-(.-x (Point. 3 4))           ; access public field x of Point
+(.-x (java.awt.Point. 3 4))           ; access public field x of Point
 ```
+### Separate constructor, instance, and static syntax
+
+The dot and slash identify different Java operations. Read the receiver as an
+explicit argument for an instance method:
+
+```clojure
+(java.lang.String. "Ada")       ; => "Ada", constructor has trailing dot
+(.substring "Clojure" 0 3)      ; => "Clo", instance method has leading dot
+(Integer/parseInt "42")         ; => 42, static method uses Class/method
+Integer/MAX_VALUE               ; => 2147483647, static field has no call
+```
+
+`(.substring "Clojure" 0 3)` means `"Clojure".substring(0, 3)` in Java.
+The first value after `.substring` is the receiver; the remaining values are
+method arguments. `(:name person)` is map lookup, not Java field access.
+
+`doto` keeps returning the original object while calling methods for effects.
+`->` keeps passing each method's return value to the next step. This matters
+because methods such as `ArrayList.add` return a boolean rather than the list:
+
+```clojure
+(let [items (doto (java.util.ArrayList.)
+              (.add "a")
+              (.add "b"))]
+  (vec items))
+; => ["a" "b"]
+```
+
+Java objects can mutate even when their Clojure binding is immutable. Type
+hints such as `^String` supply compiler information for method resolution;
+they do not validate data or convert a value to that type. Implementing JVM
+interfaces with `reify` or generating JVM classes may need a full JVM Clojure
+runtime; those examples should be run in the target Java environment.
+
 
 ---
 
@@ -2044,6 +2646,30 @@ with open("output.txt", "w") as f:
      (map #(.getName %)))
 ```
 
+### Keep resource lifetime around the work that uses it
+
+`with-open` closes its resources after its body finishes, including when the
+body throws. A lazy result can outlive that body, so realize file-backed data
+before the reader closes:
+
+```clojure
+(require '[clojure.java.io :as io])
+(with-open [reader (java.io.StringReader. "first\nsecond")]
+  (vec (line-seq (io/reader reader))))
+; => ["first" "second"]
+```
+
+The input here is an in-memory string, so no fixture file is needed. `line-seq`
+describes reads, while `vec` performs them inside the open scope. For a large
+file, reduce or process lines inside `with-open` instead of collecting the
+whole file. `slurp` reads everything into one string; `spit` writes a whole
+value. Choose based on data size and how much must be retained.
+
+`pr-str` produces a readable data representation; `str` produces display text.
+Use `clojure.edn/read-string` for EDN data. Reading data is different from
+executing code with `eval`, and an EDN parser does not require evaluating its
+contents as a program.
+
 ### Parsing EDN (Clojure's Data Format)
 
 EDN (Extensible Data Notation) is like JSON but richer — it's Clojure's native data format:
@@ -2078,6 +2704,30 @@ data = json.loads('{"name": "Alice", "age": 30}')
 ---
 
 ## 18. Testing
+
+### Start with a self-contained test
+
+`deftest` defines a test function, `is` checks whether an expression is truthy,
+and `testing` adds context to failure reports. Defining a test does not run it.
+Here the function and test share one namespace so no application files are
+required:
+
+```clojure
+(require '[clojure.test :as t])
+(defn double-score [score] (* 2 score))
+(t/deftest double-score-test
+  (t/testing "doubling an integer"
+    (t/is (= 6 (double-score 3)))
+    (t/is (= 0 (double-score 0)))))
+(t/test-vars [#'double-score-test]) ; two passing assertions; returns nil
+```
+
+`#'double-score-test` gives `test-vars` the Var holding the test definition.
+The assertion `(= 6 (double-score 3))` compares expected and actual values.
+A failing assertion reports both, so it is more informative than printing a
+value and inspecting it manually. A property test describes a rule over
+many generated inputs; it does not replace examples for important edge cases.
+Application examples below need the namespaces and fixtures they reference.
 
 ### clojure.test
 
@@ -2181,6 +2831,29 @@ def test_reverse_reverse(lst):
 ---
 
 ## 19. Build Tools and Dependencies
+
+### Dependencies, aliases, and entry points have separate jobs
+
+`deps.edn` is data read by the Clojure CLI. `:paths` identifies source/resource
+roots; `:deps` puts libraries on the classpath. An alias is a named set of
+options that participates only when selected. Dependency versions in this
+guide are examples, not a promise that they are the newest releases.
+
+An alias that only adds a test directory and test-runner dependency does not
+run tests by itself. It also needs a main function or an execution function:
+
+```clojure
+;; Example fragment inside the top-level :aliases map:
+{:test {:extra-paths ["test"]
+        :main-opts ["-m" "cognitect.test-runner"]}}
+```
+
+With the test-runner dependency present, `clj -M:test` selects the alias and
+runs its `-main` function. `clj -M -m myapp.core` runs `myapp.core/-main`.
+`clj -X:alias` calls an execution function with an options map; `clj -T:build`
+uses the tool-oriented execution mode for build tasks. A plain `clj` starts a
+REPL. Adding a dependency does not automatically require its namespaces, and
+requiring a namespace does not download an undeclared dependency.
 
 ### deps.edn in Depth
 
@@ -2290,6 +2963,26 @@ class User:
        (sort-by :name)))
 ```
 
+### Separate pure transformations from the action that stores them
+
+A function returning a new map does not save it anywhere. Let callers decide
+whether the result should become the next state, an HTTP response, or a file:
+
+```clojure
+(defn birthday [person]
+  (update person :age inc))
+(let [original {:name "Ada" :age 30}
+      revised (birthday original)]
+  [(:age original) (:age revised)])
+; => [30 31]
+```
+
+This separation lets a test call `birthday` with data and compare the result
+without starting a database. `memoize` fits pure functions with repeat inputs:
+it remembers prior arguments and results. Avoid memoizing a function for its
+effects or expecting cached answers to refresh automatically. Its cache can
+also grow as new distinct arguments arrive.
+
 ### The Update Pattern
 
 ```python
@@ -2381,15 +3074,70 @@ class User(BaseModel):
 (require '[clojure.spec.test.alpha :as stest])
 (stest/instrument `greet)   ; now greet validates args at runtime
 ```
+Read `(s/def ::age (s/and int? pos?))` as “register a spec named `::age`
+that requires an integer greater than zero.” `::age` expands to a keyword in
+the current namespace. In `s/keys`, `:req-un [::name ::age]` uses the specs
+identified by those qualified keywords while requiring unqualified input keys
+`:name` and `:age`. Defining a spec does not automatically validate every map.
+Call `s/valid?`, `s/explain`, or an appropriate validation boundary explicitly.
+
+`stest/instrument` checks function arguments against the registered `:args`
+spec; it does not by itself check `:ret` on every call. Generative checking
+with `stest/check` can check results too and requires the test.check library.
+Spec generation examples also need that dependency.
+
 
 ---
 
 ## 21. Transducers
 
-Transducers are composable, reusable transformations that work independently of the data source. They're more efficient than chaining map/filter because they avoid creating intermediate sequences:
+Transducers are composable, reusable transformations that work independently of the data source. They can avoid intermediate sequence layers when applying map/filter-style operations; the consumer chooses the source and result.
+### Build the transformation, then choose how to consume it
+
+The collection argument is the key difference between a sequence operation and
+its transducer form:
+
+```clojure
+(map inc [1 2 3]) ; sequence form: values appear when consumed
+(map inc)         ; transducer form: a reusable transformation, no input yet
+```
+
+A transducer describes how incoming values reach a **reducing function**.
+A reducing function combines an accumulator with the next value, like `+` in
+`(reduce + 0 [1 2 3])`. A transducer can change, skip, or stop inputs before
+they reach that function. It does not contain a source collection or result.
+
+```clojure
+(def increment-then-even
+  (comp (map inc)
+        (filter even?)))
+
+(into [] increment-then-even [1 2 3 4])       ; => [2 4]
+(transduce increment-then-even + 0 [1 2 3 4]) ; => 6
+(into [] increment-then-even [9 10])          ; => [10]
+```
+
+Trace one value at a time: `1` becomes `2` and reaches the reducer; `2` becomes
+`3` and is skipped; `3` becomes `4` and reaches the reducer; `4` becomes `5`
+and is skipped. `into` gathers `2` and `4` into a vector. `transduce` uses `+`
+to combine them, starting at `0`, so its result is `6`.
+
+For composed transducers, inputs pass through the listed transformations from
+left to right. This differs from the right-to-left call order of ordinary
+function composition. The transducers wrap the reducer, which accounts for
+that input-processing order. `into` and `transduce` consume now; `sequence`
+exposes transformed results lazily. Reusing the transformation starts a new
+run; it does not reuse prior output.
+
+Choose a transducer when the same transformation feeds different destinations,
+or when avoiding intermediate sequence layers helps. A short ordinary sequence
+pipeline is often easier to read. Neither approach automatically runs in
+parallel, and a normal lazy pipeline does not build a full intermediate vector
+at each step.
+
 
 ```python
-# Python - each step creates an intermediate list
+# Python - map/filter are lazy iterators; list collects the final result
 result = list(filter(lambda x: x % 2 == 0,
                      map(lambda x: x * 2,
                          range(1000000))))
@@ -2409,8 +3157,8 @@ result = list(filter(lambda x: x % 2 == 0,
         (take 5)))
 
 ;; Apply to different sources
-(transduce xf conj [] (range 1000000))   ; → [0 4 8 12 16]
-(transduce xf + 0 (range 1000000))       ; → 40 (sum)
+(transduce xf conj [] (range 1000000))   ; → [0 2 4 6 8]
+(transduce xf + 0 (range 1000000))       ; → 20 (sum)
 (sequence xf (range 1000000))            ; → lazy seq
 
 ;; Transducers work on channels too!
@@ -2431,6 +3179,40 @@ result = list(filter(lambda x: x % 2 == 0,
 ## 22. core.async
 
 `core.async` brings Go-style concurrency with channels and goroutines (called `go` blocks):
+### A channel is a handoff point for values
+
+Putting sends a value; taking receives one. A buffer lets puts complete before
+a receiver arrives, up to its capacity. An unbuffered channel requires a
+matching take. A put or take can therefore wait even though creating a channel
+returns immediately.
+
+```clojure
+(require '[clojure.core.async :as async])
+(let [messages (async/chan 1)]
+  (async/>!! messages "hello")
+  (async/close! messages)
+  [(async/<!! messages) (async/<!! messages)])
+; => ["hello" nil]
+```
+
+First the one-slot buffer accepts `"hello"`. Closing says there will be no
+more puts. The first take drains the buffered value; the next take returns
+`nil`, signaling a closed, drained channel. Channels cannot carry `nil`, so
+that marker is unambiguous. `false` is a valid channel value: use `if-some` or
+`when-some` when a consumer should continue after receiving `false`.
+
+`>!!` and `<!!` block the current thread. Inside a `go` block, `>!` and `<!`
+can park the operation while the thread does other `go` work. The single-`!`
+forms must appear in a supported `go` context; they cannot be called in an
+ordinary helper function that a `go` block happens to invoke. Use `thread` or
+futures for blocking I/O rather than occupying the `go` execution pool.
+
+`go` returns a channel carrying its body's result. It is not a future with
+future-style exception propagation or automatic cancellation of sibling tasks.
+Pass explicit result/error values and arrange channel closure when the program
+needs those guarantees. On JVM Clojure, add `org.clojure/core.async` to the
+project dependencies before requiring it.
+
 
 ```python
 # Python asyncio
@@ -2469,7 +3251,7 @@ async def main():
 ;; Take from channel
 (go
   (loop []
-    (when-let [v (<! ch)]
+    (when-some [v (<! ch)]
       (println "Got:" v)
       (recur))))
 
@@ -2481,9 +3263,8 @@ async def main():
 (let [c1 (chan) c2 (chan)]
   (go (>! c1 "one"))
   (go (>! c2 "two"))
-  (async/alt!
-    c1 ([v] (println "From c1:" v))
-    c2 ([v] (println "From c2:" v))))
+  (let [[value port] (async/alts!! [c1 c2])]
+    (println (if (= port c1) "From c1:" "From c2:") value)))
 
 ;; Pipeline: parallel processing
 (let [in  (chan 10)
@@ -2528,6 +3309,29 @@ This is fundamentally different from Python's edit-run-debug cycle:
 ;; 5. Modify and re-evaluate
 ;; No restart needed — changes are live
 ```
+
+### Inspect one step at a time
+
+At the REPL, evaluate an inner expression before the full pipeline. Supply
+small input values so that each intermediate result can be checked:
+
+```clojure
+(mapv inc [1 2 3])                        ; => [2 3 4]
+(vec (filter even? [2 3 4]))              ; => [2 4]
+(reduce + 0 [2 4])                        ; => 6
+```
+
+The REPL keeps prior definitions until changed or removed. Editing a source
+file does not update an already running process until you evaluate or reload
+the changed definition. Re-evaluating a function also does not rerun callers
+or replace data already held elsewhere. Test a fresh call after each change.
+
+`doc`, `source`, and `pst` are REPL helpers from `clojure.repl`; if they are
+not already referred by your REPL startup, require them with
+`(require '[clojure.repl :refer [doc source pst find-doc apropos dir]])`.
+`#break` is CIDER-specific reader syntax, and Swing inspectors require a JVM
+with a graphical environment. `tap>` schedules delivery to tap handlers;
+its return value is not the handler's output and printing can happen later.
 
 ### Inspecting Values
 
@@ -2639,6 +3443,27 @@ This is fundamentally different from Python's edit-run-debug cycle:
 (require '[clojure.core.async :as async])
 ```
 
+### Punctuation in names is usually a convention
+
+`empty?` and `swap!` are complete function names. `?` suggests a predicate;
+`!` warns about mutation or effects. Those characters do not add runtime
+behavior. Likewise, hyphens belong to names: `user-score` is one symbol,
+whereas `(- user score)` calls subtraction.
+
+A dynamic Var is an explicit exception to ordinary local binding rules:
+
+```clojure
+(def ^:dynamic *greeting* "Hello")
+[(binding [*greeting* "Hi"] *greeting*)
+ *greeting*]
+; => ["Hi" "Hello"]
+```
+
+`^:dynamic` is metadata that permits `binding` to give this Var a temporary
+thread-local value. The outer value is restored when the body finishes, even
+on exception. Use `let` for ordinary local names; reserve dynamic Vars for
+context that called code deliberately reads, such as output streams.
+
 ### Formatting
 
 ```clojure
@@ -2678,7 +3503,7 @@ This is fundamentally different from Python's edit-run-debug cycle:
 ```
 Use def for:        global stable values and functions
 Use let for:        local bindings within a function
-Use atom for:       state that changes over time (single threaded view)
+Use atom for:       one changing value, with atomic concurrent updates
 Use ref for:        coordinated changes across multiple values (STM)
 Use agent for:      async state updates
 
@@ -2769,7 +3594,7 @@ Use as-> for:       mixed threading
 | `lst[1:]`                 | `(rest lst)`                     |
 | `lst[a:b]`                | `(subvec lst a b)`               |
 | `len(lst)`                | `(count lst)`                    |
-| `x in lst`                | `(some #{x} lst)`                |
+| `x in lst`                | `(contains? (set lst) x)`                |
 | `lst.append(x)`           | `(conj lst x)`                   |
 | `d["k"]`                  | `(:k d)` or `(get d :k)`         |
 | `d.get("k",v)`            | `(get d :k v)`                   |

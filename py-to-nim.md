@@ -2,30 +2,30 @@
 
 ## Table of Contents
 
-1. [Mental Model Shift](#mental-model-shift)
-2. [The Environment](#the-environment)
-3. [Basic Syntax](#basic-syntax)
-4. [Data Types](#data-types)
-5. [Variables and Binding](#variables-and-binding)
-6. [Functions](#functions)
-7. [Control Flow](#control-flow)
-8. [Collections](#collections)
-9. [Strings](#strings)
-10. [Object-Oriented Programming](#object-oriented-programming)
-11. [Generics](#generics)
-12. [Templates and Macros](#templates-and-macros)
-13. [Error Handling](#error-handling)
-14. [Concurrency](#concurrency)
-15. [Memory Management](#memory-management)
-16. [C Interop](#c-interop)
-17. [I/O and Files](#io-and-files)
-18. [Modules and Packages](#modules-and-packages)
-19. [Testing](#testing)
-20. [Build System](#build-system)
-21. [Common Patterns and Idioms](#common-patterns-and-idioms)
-22. [Metaprogramming](#metaprogramming)
-23. [Debugging and Profiling](#debugging-and-profiling)
-24. [Style and Conventions](#style-and-conventions)
+1. [Mental Model Shift](#1-mental-model-shift)
+2. [The Environment](#2-the-environment)
+3. [Basic Syntax](#3-basic-syntax)
+4. [Data Types](#4-data-types)
+5. [Variables and Binding](#5-variables-and-binding)
+6. [Functions](#6-functions)
+7. [Control Flow](#7-control-flow)
+8. [Collections](#8-collections)
+9. [Strings](#9-strings)
+10. [Object-Oriented Programming](#10-object-oriented-programming)
+11. [Generics](#11-generics)
+12. [Templates and Macros](#12-templates-and-macros)
+13. [Error Handling](#13-error-handling)
+14. [Concurrency](#14-concurrency)
+15. [Memory Management](#15-memory-management)
+16. [C Interop](#16-c-interop)
+17. [I/O and Files](#17-io-and-files)
+18. [Modules and Packages](#18-modules-and-packages)
+19. [Testing](#19-testing)
+20. [Build System](#20-build-system)
+21. [Common Patterns and Idioms](#21-common-patterns-and-idioms)
+22. [Metaprogramming](#22-metaprogramming)
+23. [Debugging and Profiling](#23-debugging-and-profiling)
+24. [Style and Conventions](#24-style-and-conventions)
 
 ---
 
@@ -64,15 +64,24 @@ compile time. You don't always have to write the type (inference fills it
 in) but the compiler always knows it. This eliminates an entire class of
 runtime bugs.
 
-**2. Manual-ish memory with automatic safety** — Nim uses a garbage
-collector by default but gives you control when you need it. You can also
-use destructors, move semantics, or manual allocation for performance.
-No GIL means true parallelism.
+**2. Automatic memory management with explicit lower-level tools** — Nim 2
+uses ORC by default, combining reference counting with cycle collection.
+Most application code needs no manual allocation. Destructors and raw
+pointers provide more control, with additional responsibilities. Native
+threads can run in parallel; shared mutable data still needs coordination.
 
 **3. Zero-cost abstractions** — Templates, macros, inline functions, and
-generics generate efficient native code. High-level code compiles to the
-same machine code as hand-written C. You don't pay for abstractions you
-use.
+generics generate specialized code before execution. This can avoid
+runtime dispatch, but the resulting speed still depends on algorithms,
+allocations, runtime checks, and the generated code.
+
+A **compile-time error** prevents a binary from being built. A **runtime
+error** happens after the built program starts. For `add(2, 3)`, the
+compiler checks that both inputs are `int`, then emits code that returns
+`5` when called. For `add("hello", 5)`, no matching typed call exists, so
+compilation stops. Static typing does not establish that every input is
+valid: indexing an empty sequence still needs a runtime check or an
+explicit precondition.
 
 ### Nim's Unusual Position
 
@@ -81,7 +90,8 @@ Nim sits in a unique spot in the language landscape:
 - **Syntax like Python**: indentation-based, readable, expressive
 - **Performance like C**: compiles to C then to native code
 - **Metaprogramming like Lisp**: macros that operate on the AST
-- **Safety like modern languages**: no null pointer surprises, bounds checking
+- **Runtime checks**: bounds and overflow checks in normal checked builds;
+  references can still be `nil`, and raw pointers require care
 
 ```
 Python:  easy to write, slow, dynamic
@@ -106,8 +116,8 @@ your .nim file
 
 This means:
 
-- Your code runs as fast as C
-- You can call any C library trivially
+- Native execution avoids Python interpreter overhead; measure actual performance
+- C bindings use declarations that must match the library ABI
 - You can inspect the generated C if needed
 - Startup time is near-instant (no interpreter)
 
@@ -202,7 +212,7 @@ nim r myfile.nim
 nim c myfile.nim           # compile to native binary
 nim c -o:mybin myfile.nim  # specify output name
 
-# Release build (optimized, no debug info)
+# Release build (optimized; configure debugger symbols separately)
 nim c -d:release myfile.nim
 
 # Compile to JavaScript
@@ -213,8 +223,21 @@ nim c --genScript myfile.nim
 
 # With extra flags
 nim c -d:release --opt:speed -d:danger myfile.nim
-# -d:danger: remove all runtime checks (max speed)
+# -d:danger disables ordinary safety checks; use only with measured justification
 ```
+
+Read `nim c -d:release -o:mybin myfile.nim` as four choices: `c` selects
+the C backend and native compilation, `-d:release` enables the release
+configuration, `-o:mybin` names the executable, and the final argument is
+the source file. Add `-r` to run the resulting executable. Compilation
+and execution are separate steps even when one command requests both.
+A missing C compiler is a toolchain problem, rather than a Nim type error.
+
+Examples below are small alternatives, not one file to concatenate: several
+reuse names, and blocks labelled `COMPILE ERROR` deliberately fail. Add
+the imports shown with each feature when moving a fragment into a file.
+Comments sometimes quote string values to show their boundaries; `echo`
+prints the string contents without those surrounding quotation marks.
 
 ### Editors
 
@@ -254,7 +277,7 @@ Key syntax differences:
 
 - `proc` instead of `def`
 - Type annotations are required in signatures
-- `=` after proc/if/for etc. (like a block opener)
+- `=` before a procedure body; `:` before `if`/`for` bodies
 - `echo` instead of `print`
 - `&` for string concatenation
 - No parentheses required in if/while conditions
@@ -273,6 +296,20 @@ let result = block:
 # Discarding values you don't use
 discard someFunction()   # explicit discard required (prevents accidents)
 ```
+
+An **expression** produces a value; a statement performs an action or
+controls execution. Nim permits a whole `if` or `block` to supply a value:
+
+```nim
+let chosen = if 3 > 2: 10 else: 20
+echo chosen + 1      # → 11
+```
+
+The condition evaluates to `true`, its branch supplies `10`, and adding
+one produces `11`. The unchosen branch is not run. Both branches must
+have compatible types because `chosen` has one static type. `discard`
+explicitly throws away a returned value, like calling a Python function
+without using its result; it does not prevent the function's effects.
 
 ### Comments
 
@@ -296,27 +333,22 @@ proc foo() =
 Nim has **partial case insensitivity**. This is unusual and important:
 
 ```nim
-# These are ALL the same identifier in Nim:
-myVariable
-myvariable
-my_variable
-MyVariable
-MY_VARIABLE
-myVARIABLE
+# These spellings refer to the same identifier:
+let myVariable = 7
+echo my_variable   # → 7
+echo myVARIABLE    # → 7
 
-# The first underscore and first character case matter for style
-# But internally Nim strips underscores and lowercases everything
-# for comparison purposes
-
-# Except: the FIRST character is case-sensitive
-# myVar ≠ MyVar for public/private distinction
-
-# Underscores within names are ignored:
-my_proc == myProc  # same identifier!
+# The FIRST character remains case-sensitive:
+let MyVariable = 9
+echo MyVariable    # → 9, a different name
 ```
 
-This means you can call a `snake_case` C library function using
-`camelCase` in your Nim code — they're the same.
+Underscores are ignored and case after the first character is ignored
+when Nim compares identifiers. This is a spelling rule, not an export
+rule: public declarations use a trailing `*`, explained in the modules
+chapter. Prefer one consistent spelling so a reader does not have to
+mentally normalize every name. C symbol spelling is specified separately
+by `importc` when needed.
 
 ### Semicolons and Line Continuation
 
@@ -347,7 +379,7 @@ let result = (someReallyLongFunctionName(arg1, arg2) +
 | `int`       | `uint/uint8/16/32/64`  | unsigned variants             |
 | `float`     | `float` / `float32/64` |                               |
 | `complex`   | no built-in            | use library                   |
-| `str`       | `string`               | mutable, UTF-8                |
+| `str`       | `string`               | mutable bytes, often UTF-8    |
 | `bool`      | `bool`                 | `true`/`false`                |
 | `None`      | `nil`                  | only for ref types            |
 | `bytes`     | `seq[byte]`            |                               |
@@ -355,7 +387,7 @@ let result = (someReallyLongFunctionName(arg1, arg2) +
 | `tuple`     | `tuple`                | named or unnamed              |
 | `dict`      | `Table[K,V]`           | from tables module            |
 | `set`       | `HashSet[T]`           | from sets module              |
-| `frozenset` | `set[T]`               | built-in bit set (small ints) |
+| `frozenset` | no direct equivalent   | `set[T]` is a mutable bit set |
 | class       | `object`               |                               |
 | enum        | `enum`                 |                               |
 
@@ -385,7 +417,8 @@ let binary     = 0b1010_1010
 # Arithmetic
 echo 10 div 3    # → 3   integer division (not / which is float)
 echo 10 mod 3    # → 1   modulo
-echo 2 ^ 10      # → 1024  power
+import std/math
+echo 2 ^ 10      # → 1024  power (from math)
 
 # Type conversion (explicit, no implicit int→float)
 let f: float = float(42)
@@ -395,6 +428,8 @@ let i: int   = int(3.14)    # truncates
 ### Float Types
 
 ```nim
+import std/math
+
 var x: float  = 3.14     # float64 by default
 var y: float32 = 3.14f   # float32
 
@@ -443,11 +478,23 @@ echo char(65)    # → 'A' (like Python's chr())
 
 # Char predicates (import strutils)
 import std/strutils
-echo isAlpha('A')    # → true
+echo isAlphaAscii('A')    # → true
 echo isDigit('5')    # → true
-echo isSpace(' ')    # → true
+echo isSpaceAscii(' ')    # → true
 echo toLowerAscii('A') # → 'a'
 ```
+
+`int8` can hold only -128 through 127; `int` has a larger, platform-sized
+range. Python integers grow automatically, while fixed-size Nim integers
+can overflow. Use sized types for binary formats and C interfaces, and
+ordinary `int` for most sizes and indexes. Conversion such as `int(3.14)`
+requests a new representation and truncates toward zero; it does not
+change the original float.
+
+A `char` holds one byte. In UTF-8, a visible character can occupy several
+bytes, so indexing a string does not necessarily yield one Unicode code
+point. The `Ascii` suffix on `toLowerAscii` describes that limitation;
+use `std/unicode` and `Rune` when processing Unicode code points.
 
 ### Enumerations
 
@@ -479,7 +526,7 @@ echo $d          # → "North"
 ### Tuples
 
 ```nim
-# Unnamed tuple
+# Tuple with named fields, initialized positionally
 var point: tuple[x, y: int] = (10, 20)
 echo point.x    # → 10
 echo point[0]   # → 10 (index access too)
@@ -506,6 +553,19 @@ var y = 2
 (x, y) = (y, x)
 ```
 
+An `enum` defines a finite set of named alternatives; `ord` reads the
+numeric position/value associated with one. For `Direction`, `North`
+starts at `0`, so `ord(North)` is `0`. Choose an enum instead of strings
+when only a fixed list of states is allowed. Explicit numeric gaps, as
+in `Color`, are useful for an external format, but not every generic enum
+iteration operation supports enums with gaps.
+
+A tuple groups a fixed number of possibly different fields. Calling
+`divmod(17, 5)` first computes quotient `3` and remainder `2`, returns the
+pair `(3, 2)`, and destructuring binds `q=3`, `r=2`. Choose a tuple for a
+small grouped return value; choose an object when the data deserves a
+reusable named type and associated operations.
+
 ---
 
 ## 5. Variables and Binding
@@ -516,7 +576,7 @@ This is a critical difference from Python. Nim has three ways to bind a
 name to a value, and mutability is explicit:
 
 ```python
-# Python - everything is mutable by default
+# Python names can be rebound; values such as int are themselves immutable
 x = 42
 x = 100    # fine, just rebind
 ```
@@ -539,6 +599,14 @@ const Pi = 3.14159265358979
 # const can include compile-time computations:
 const Doubled = MaxSize * 2   # computed at compile time
 ```
+
+`let` controls whether this binding's value can be changed; it does not
+make a graph of referenced objects deeply immutable. For a `ref object`,
+a `let` binding cannot be reassigned to another object, but its target's
+mutable fields can still change. `const` is different: its initializer
+must be computable by the compiler, so user input and runtime file handles
+cannot be constants. Prefer `let`, use `var` for changes, and use `const`
+for values that should exist during compilation.
 
 ### Type Inference
 
@@ -582,6 +650,13 @@ block:
   echo x        # → 20
 echo x          # → 10
 ```
+
+Scope determines where a name can be used. In the shadowing example,
+entering the inner `block` creates a new `x` with value `20`; leaving it
+removes that binding, so the next `echo x` sees the outer `10`. This
+separates a temporary name from an update to existing state. Python's
+`if` and `for` do not normally create such a local scope, so translating
+indentation alone can change where a name remains available.
 
 ### Global Variables
 
@@ -648,7 +723,7 @@ proc double(x: int): int = x * 2
 ### Parameter Passing
 
 ```nim
-# By value (default) - copy is made
+# Plain parameter: cannot assign a new value to the caller's variable
 proc addOne(x: int): int =
   x + 1   # doesn't modify original
 
@@ -660,20 +735,33 @@ var n = 5
 addOneInPlace(n)
 echo n    # → 6
 
-# Immutable reference with lent (read-only, no copy)
-proc printLen(s: lent string) =
+# Read-only string parameter; the compiler can borrow its storage.
+proc printLen(s: string) =
   echo s.len
 
-# This avoids copying large strings/objects
+# lent is mainly useful for borrowed return values; no lent parameter needed here.
 
 # openArray: accept any array-like (seq, array, string)
 proc sumAll(nums: openArray[int]): int =
   for n in nums:
     result += n
 
-sumAll([1, 2, 3])       # array
-sumAll(@[1, 2, 3])      # seq
+echo sumAll([1, 2, 3])       # → 6, array
+echo sumAll(@[1, 2, 3])      # → 6, seq
 ```
+
+`var int` means the procedure can update the caller's actual integer.
+Passing `n=5` to `addOneInPlace` binds its parameter to that location;
+`x += 1` stores `6` there, and the caller prints `6`. Plain parameters
+have value semantics, but the compiler can borrow their storage or move
+values to avoid unnecessary copies; do not assume every call physically
+copies all of its data.
+
+`openArray[int]` is a read-only parameter view over contiguous integers,
+not a new owning container. It accepts arrays and sequences of `int`;
+a string would require `openArray[char]`. It hides the input length from
+the parameter's static type while exposing `.len` at runtime. Choose it
+for algorithms that should accept either an array or a sequence.
 
 ### Function Overloading
 
@@ -702,6 +790,13 @@ echo process(5)         # → 10
 proc foo(x: int): int = x
 proc foo(x, y: int): int = x + y
 ```
+
+Overload selection happens during compilation using argument types.
+`process(5)` selects the `int` procedure, computes `5*2`, and returns
+`10`; `process("hello")` selects the string procedure and returns
+`"HELLO"` (with `std/strutils` imported). Unlike a Python function that
+checks `isinstance` at runtime, no branch inside `process` is needed to
+choose between these implementations.
 
 ### Named and Default Arguments
 
@@ -769,9 +864,21 @@ let double = proc(x: int): int = x * 2
 echo double(5)   # → 10
 
 # Arrow syntax (shorter)
+import std/sugar
 let triple = (x: int) => x * 3
 echo triple(5)   # → 15
 ```
+
+In `proc(x: int): int`, the first `int` is the input type and the final
+`int` is the return type. A variable of that procedure type can hold any
+compatible function. `apply(double, 5)` calls the supplied function with
+`5`, receives `10`, and returns it to the caller. The `=>` notation from
+`std/sugar` builds an anonymous procedure; it does not invoke it.
+
+`varargs[string, `$`]` asks the compiler to apply the string conversion
+operator `$` to each argument. Backticks let an operator name appear
+where an identifier is expected. Thus `printAll(1, true)` receives strings
+`"1"` and `"true"`, then prints them on separate lines.
 
 ### Closures
 
@@ -794,6 +901,14 @@ echo counter()   # → 1
 echo counter()   # → 2
 echo counter()   # → 3
 ```
+
+A closure carries access to the bindings it needs from its creation.
+For `makeAdder(5)`, the returned procedure keeps `n=5`, so calling it
+with `3` computes `3+5=8`. For `makeCounter`, all calls to the same returned
+procedure share one `count`: incrementing changes `0→1→2→3`. A second
+call to `makeCounter()` would create separate state starting at zero.
+Use closures for small callbacks or private state; use an object when
+that state needs several named operations or explicit inspection.
 
 ### Methods (UFCS - Uniform Function Call Syntax)
 
@@ -822,6 +937,13 @@ var s = "hello world"
 echo s.split(" ").len    # → 2
 echo s.toUpperAscii().strip()
 ```
+
+UFCS is a rewrite of call syntax: `s.split(" ")` means
+`split(s, " ")`, and `s.split(" ").len` reads the length of that result.
+For `"hello world"`, splitting produces `@["hello", "world"]`; its length
+is `2`. The call is still resolved as a procedure call at compile time.
+It does not require an object class or imply the runtime dispatch of a
+`method` declaration.
 
 ### Iterators
 
@@ -853,6 +975,14 @@ iterator pairs[T](s: seq[T]): tuple[idx: int, val: T] =
 for (i, v) in pairs(@["a", "b", "c"]):
   echo i, ": ", v
 ```
+
+`yield` hands one value to the loop body, then the next iteration
+continues after that yield. `countUp(3)` yields `0`, increments to `1`,
+yields `1`, then yields `2` and stops when `i < 3` becomes false. The
+ordinary inline iterator is expanded into its consuming loop; it is not
+a Python generator object that can always be stored and resumed with
+`next`. Choose an iterator for incremental traversal and a `seq` when
+you need to retain all results or access them by index.
 
 ---
 
@@ -918,7 +1048,7 @@ case fruit
 of Apple:  echo "apple"
 of Banana: echo "banana"
 of Cherry: echo "cherry"
-# No else needed (and no else allowed — compiler ensures exhaustion)
+# No else needed: all enum values have been covered.
 ```
 
 ### Loops
@@ -1002,9 +1132,21 @@ when defined(debug):
   echo "Debug mode"
 
 # Check Nim version
-when NimVersion >= "2.0.0":
+when (NimMajor, NimMinor, NimPatch) >= (2, 0, 0):
   echo "Nim 2.0+"
 ```
+
+`when` selects code while compiling, whereas `if` selects behavior when
+the program runs. An unselected `when` branch is not semantically checked,
+so it may contain platform-specific declarations unavailable elsewhere.
+Use `when defined(windows)` for a Windows API import; use `if userChoice`
+for a decision based on input. A version tuple compares numeric components;
+comparing version strings could incorrectly order `"2.10"` before `"2.9"`.
+
+Ranges have two distinct endpoints: `0..<3` yields `0, 1, 2`, while
+`0..3` also yields `3`. `countdown(3, 1)` includes both `3` and `1`.
+Use half-open ranges for indexes so an empty collection naturally has
+no iterations: `for i in 0..<items.len`.
 
 ---
 
@@ -1054,7 +1196,10 @@ var built = newSeq[int](5)       # seq of 5 zeros
 var built2 = newSeqWith(5, 0)    # seq of 5 zeros
 var built3 = toSeq(1..10)        # → @[1,2,3,4,5,6,7,8,9,10]
 
-# Functional operations (from sequtils)
+# Functional operations on a fresh, unchanged input
+# Sorting/reversal are supplied by algorithm, not sequtils.
+import std/algorithm
+s = @[1, 2, 3, 4, 5]
 echo s.mapIt(it * 2)             # → @[2,4,6,8,10]
 echo s.filterIt(it > 2)          # → @[3,4,5]
 echo s.foldl(a + b)              # → 15 (reduce/fold)
@@ -1068,7 +1213,38 @@ echo s.reversed()                # reversed copy
 echo s.zip(@["a","b","c"])       # zip two seqs
 ```
 
-### Arrays: Fixed-Size, Stack-Allocated
+The `@` distinguishes a resizable sequence literal from a fixed-size
+array literal: `@[1, 2]` has type `seq[int]`, while `[1, 2]` has type
+`array[2, int]`. `^1` counts one position back from the end, so it is the
+last element; `^0` is the position past the end and cannot be indexed.
+Nim's inclusive slice `s[1..3]` includes indexes `1`, `2`, and `3`,
+where Python `s[1:3]` excludes index `3`.
+
+`mapIt` introduces a temporary name `it` for each element. It is a
+library template, not a general reserved variable. The explicit equivalent
+is a loop:
+
+```nim
+import std/sequtils
+let input = @[1, 2, 3]
+let doubled = input.mapIt(it * 2)
+var expanded: seq[int] = @[]
+for item in input:
+  expanded.add(item * 2)
+echo doubled       # → @[2, 4, 6]
+echo expanded      # → @[2, 4, 6]
+```
+
+Each pass takes the next element and appends its double. `filterIt`
+instead appends the original element only when its test is true. `foldl`
+uses `a` for the accumulator and `b` for the next item: with initial `0`
+and input `@[1, 2, 3]`, `a+b` changes the accumulator to `1`, `3`, then
+`6`. Supply an initial value when empty input must be supported.
+
+Choose `del` when element order is irrelevant: it fills the hole with the
+last element. Choose `delete` to shift later elements and preserve order.
+
+### Arrays: Fixed-Size Values
 
 ```nim
 # Array type: [Size, Type]
@@ -1094,6 +1270,13 @@ custom[1] = 10
 custom[5] = 50
 ```
 
+An array's length is part of its type, so `array[3, int]` and
+`array[4, int]` are different types. A sequence's length is runtime state.
+Both can have value semantics; storage location is a separate question.
+An array field inside a heap object lives with that object, so an array
+is not inherently stack-allocated. Choose an array when the size is fixed
+by the problem and a sequence when it grows with input.
+
 ### Tables (Hash Maps)
 
 ```python
@@ -1111,8 +1294,8 @@ for k, v in d.items():
 import std/tables
 
 # Create
-var t = initTable[string, int]()
-var t2 = {"alice": 30, "bob": 25}.toTable   # from array of pairs
+var t = {"alice": 30, "bob": 25}.toTable   # from array of pairs
+var empty = initTable[string, int]()       # empty table of the same type
 
 # Set/Get
 t["charlie"] = 35
@@ -1149,6 +1332,14 @@ echo counts["a"]   # → 3
 counts.sort()      # sort by count
 ```
 
+`Table[string, int]` fixes key type and value type independently.
+`{"alice": 30, "bob": 25}.toTable` builds two entries. Assigning
+`t["charlie"] = 35` adds a third; `t["alice"]` then returns `30`.
+Indexing a missing key raises `KeyError`, while `getOrDefault` returns
+its fallback. Use `hasKey` when presence matters separately from value:
+a stored age of `0` and a missing entry with default `0` otherwise look
+the same. Ordinary table iteration has no promised insertion order.
+
 ### Sets
 
 ```nim
@@ -1182,6 +1373,13 @@ echo "hello" in hs    # → true
 # From seq
 var hs2 = @["a","b","c","a"].toHashSet   # deduplicates!
 ```
+
+A built-in `set[T]` represents membership as bits, so `T` must be a
+small ordinal domain such as `char`, a suitable integer range, or an enum.
+It is not Python's immutable `frozenset`: a `var` set can use `incl` and
+`excl`. For `{0, 2, 4}` and `{2, 3}`, intersection `*` keeps only `2`;
+union `+` keeps all four distinct values. Use `HashSet[string]` for
+arbitrary text keys, where a bounded bit domain is unsuitable.
 
 ---
 
@@ -1226,7 +1424,7 @@ echo s.toLowerAscii().capitalizeAscii() # → "Hello, world!"
 
 # Trim specific characters
 echo "  hello  ".strip()
-echo "xxhelloxx".strip({'x'})     # strip x chars
+echo "xxhelloxx".strip(chars = {'x'})     # strip x chars
 
 # Split by whitespace
 echo "a  b  c".splitWhitespace()  # → @["a","b","c"]
@@ -1290,7 +1488,7 @@ line two
 line three
 """
 
-# Triple-quoted strings strip leading whitespace if indented
+# Indentation is preserved unless you explicitly remove it with dedent
 var s2 = """
   line one
   line two
@@ -1299,9 +1497,20 @@ var s2 = """
 # Raw string: r"" (backslashes are literal)
 var path = r"C:\Users\Alice\Documents"
 
-# Raw string with custom delimiter
+# Another raw string: useful for regexp backslashes
 var re = r"(\d+)\s+(\w+)"
 ```
+
+Triple quotes delimit a multiline string whose embedded newlines are
+part of the value. Backslashes stay literal, unlike an ordinary
+`"line one\nline two"` string. `.dedent()` removes common indentation;
+it is an explicit transformation, not part of the triple-quote syntax.
+
+`$value` converts a value to text. The binary `&` joins existing strings;
+the prefix `&"..."` comes from `std/strformat` and expands interpolation
+at compile time. For `age=30`, `{age + 1}` inserts `31`, so
+`&"next: {age + 1}"` yields `"next: 31"`. Choose interpolation for a
+sentence with several values and concatenation for a small fixed join.
 
 ### String Manipulation
 
@@ -1317,14 +1526,14 @@ echo "42".parseInt()       # → 42
 echo "3.14".parseFloat()   # → 3.14
 
 # Check content
-echo "42".isDigit()        # → false (checks each char)
-echo "hello".isAlpha()     # → false (checks each char)
+echo "42".allCharsInSet({'0'..'9'})       # → true
+echo "hello".allCharsInSet({'a'..'z'})    # → true
 echo "abc123".allCharsInSet({'a'..'z','0'..'9'})  # → true
 
 # Pad and align
 echo "hi".alignLeft(10)    # → "hi        "
 echo "hi".align(10)        # → "        hi"
-echo "42".intToStr.align(5,'0')  # → "00042"
+echo intToStr(42, 5)      # → "00042", five digits with zero padding
 
 # Repeat
 echo "ab".repeat(3)        # → "ababab"
@@ -1361,6 +1570,15 @@ if "2024-01-15".match(re"(\d{4})-(\d{2})-(\d{2})", matches):
   echo matches[1]   # → "01"
   echo matches[2]   # → "15"
 ```
+
+`re"\d+"` constructs a regular expression that matches one or more digits.
+For `"hello42world"`, matching starts at byte offset `5`, consumes `42`,
+and stops before `w`; `find` therefore returns `5`. `match` is anchored
+to the start, while `contains` searches within the string. In the date
+example, the three array slots receive the three parenthesized capture
+groups, not the whole match. `std/re` uses PCRE and may need its native
+library available at runtime; use plain string operations for literal
+substrings that do not need regexp rules.
 
 ---
 
@@ -1406,7 +1624,7 @@ echo $p                     # → "Point(3.0, 4.0)"
 ### Reference vs Value Types
 
 ```nim
-# Object (value type) — stored on stack, copied on assignment
+# Object value: assignment produces an independent value
 type
   Vector = object
     x, y: float
@@ -1431,6 +1649,14 @@ echo n1.value      # → 99 (changed!)
 if n1 == nil:
   echo "empty"
 ```
+
+`object` describes fields, and `ref object` describes a managed reference
+to fields stored elsewhere. Copying `v1` copies the value, so changing
+`v2.x` leaves `v1.x` at `1.0`. Copying `n1` copies a reference, so changing
+`n2.value` updates the one shared node and `n1.value` prints `99`.
+Nested `ref` fields still share their targets even inside a copied value.
+Choose value objects for independent records; choose references for
+shared identity, optional links (`nil`), or recursive structures.
 
 ### Inheritance
 
@@ -1473,7 +1699,7 @@ method describe(a: Animal): string {.base.} =
   "I am an animal named " & a.name
 
 method describe(d: Dog): string =
-  procCall describe(Animal(d)) & ", a dog of breed " & d.breed
+  (procCall describe(Animal(d))) & ", a dog of breed " & d.breed
 
 # Use 'method' (not 'proc') for virtual dispatch
 var animals: seq[Animal] = @[
@@ -1489,6 +1715,20 @@ if animals[0] of Dog:
   let dog = Dog(animals[0])   # downcast
   echo dog.breed
 ```
+
+There are two dispatch mechanisms here. Overloaded `proc speak` is
+selected from the argument's static type. In `for a in animals`, `a` has
+type `Animal`, so `a.speak()` would select the `Animal` procedure even
+when the referenced object is a dog. `method describe` instead inspects
+the runtime object type and selects the dog implementation.
+
+`{.base.}` declares the base implementation; it does not make a method
+abstract. `procCall describe(Animal(d))` explicitly calls the base
+implementation, avoiding virtual redispatch to the dog method. Parentheses
+keep `procCall` attached to that one base call before concatenation. For Rex,
+the base text is `"I am an animal named Rex"`, then the dog method adds
+`", a dog of breed German Shepherd"`. Use a plain `proc` unless runtime
+subtype dispatch is part of the design.
 
 ### Operator Overloading
 
@@ -1523,8 +1763,8 @@ proc `[]`(v: Vector2D, i: int): float =
 
 let a = Vector2D(x: 1.0, y: 2.0)
 let b = Vector2D(x: 3.0, y: 4.0)
-echo a + b     # → Vector2D(x: 4.0, y: 6.0)
-echo a * 2.0   # → Vector2D(x: 2.0, y: 4.0)
+echo a + b     # → (x: 4.0, y: 6.0), default object rendering
+echo a * 2.0   # → (x: 2.0, y: 4.0)
 echo a[0]      # → 1.0
 ```
 
@@ -1532,8 +1772,9 @@ echo a[0]      # → 1.0
 
 ## 11. Generics
 
-Nim has powerful generics that are resolved at compile time with zero
-runtime overhead:
+A **generic** is one definition parameterized by a type. Nim instantiates
+it for the concrete types used by calls; type substitution happens during
+compilation, rather than inspecting Python objects at runtime:
 
 ```python
 # Python generics are just type hints (not enforced at runtime)
@@ -1588,17 +1829,46 @@ proc addTwo[T: Addable](a, b: T): T =
 
 echo addTwo(1, 2)         # → 3
 echo addTwo(1.0, 2.0)     # → 3.0
-echo addTwo("a", "b")     # → "ab"
+# addTwo("a", "b") fails: Nim strings concatenate with &, not +.
 ```
+
+Read `first[T](lst: seq[T]): T` as: choose one type `T`, accept a sequence
+of that type, and return an element of that same type. For `@[1, 2, 3]`,
+Nim infers `T=int`, so the call behaves like this concrete procedure:
+
+```nim
+proc firstInt(lst: seq[int]): int =
+  lst[0]
+echo firstInt(@[1, 2, 3])   # → 1
+```
+
+The compiler checks the specialized body, then the runtime call reads
+index zero. An empty sequence is still invalid: generics guarantee type
+relationships, not the presence of an element. Check `.len` or return an
+`Option[T]` when emptiness is expected.
+
+`Stack[T]` carries the type parameter into its field `seq[T]` and its
+operations. Pushing `1` then `2` creates `@[1, 2]`; `pop` reads the last
+value `2` and shortens the sequence to `@[1]`. Its `var Stack[T]`
+parameter permits that mutation of the caller's stack.
+
+A **concept** describes operations a type must support. In `Addable`,
+`x` and `y` stand for candidate values during compile-time checking;
+`x + y is type(x)` asks whether addition returns the same type. It does
+not add `+` to a type or run a test on actual runtime values. Use a
+constraint when it states a useful contract; use an unconstrained
+generic when the operations in its body already express the requirement.
 
 ---
 
 ## 12. Templates and Macros
 
-### Templates: Type-Safe Text Substitution
+### Templates: Substituting Code into a Call Site
 
-Templates are like inline functions but operate at the AST level. They
-have zero runtime overhead:
+A **template** substitutes syntax into the caller before execution.
+The AST (abstract syntax tree) represents parsed code as structured nodes,
+rather than raw source text. Template-generated code still performs its
+normal runtime work; the template expansion itself needs no runtime call:
 
 ```nim
 # Template: compile-time code generation
@@ -1631,6 +1901,25 @@ echo max(3, 5)    # → 5
 echo max("a","z") # → "z"  (works for any comparable type)
 ```
 
+`untyped` means the argument is received as syntax before normal type
+checking. It lets `twice` accept a whole statement block. The colon after
+`twice` supplies that block as its argument, so the call expands to:
+
+```nim
+echo "hello"
+echo "hello"
+```
+
+The compiler expands first; running the binary then prints `hello` on
+two lines. A function would evaluate its argument before calling, so it
+could not rerun the original statement block this way.
+
+Substitution can evaluate an expression more than once. In the `max`
+template, `a` appears in both the comparison and a result branch. Passing
+`nextValue()` can therefore call it twice. Prefer a regular generic
+procedure when arguments should each be evaluated once; use a template
+when the code block or evaluation control is the feature you need.
+
 ### Macros: Full AST Manipulation
 
 Macros transform Nim code at compile time, giving you full control over
@@ -1644,7 +1933,7 @@ macro inspect(x: untyped): untyped =
   echo x.treeRepr    # print AST during compilation
   x                  # return original expression
 
-inspect(1 + 2 * 3)
+echo inspect(1 + 2 * 3)
 
 # Macro that generates code
 macro repeatN(n: static int, body: untyped): untyped =
@@ -1656,16 +1945,30 @@ repeatN(3):
   echo "hello"
 # Generates three echo statements at compile time
 
-# Macro for domain-specific language
-macro html(body: untyped): string =
-  ## Tiny HTML DSL
-  # ... AST transformation ...
-  discard
+# Build a call node: the generated call executes at runtime.
+macro announce(): untyped =
+  newCall(bindSym"echo", newLit("generated hello"))
+
+announce()    # → generated hello
 
 # Check macro expansion
 expandMacros:
   repeatN(3): echo "test"
 ```
+
+A macro receives and returns AST nodes. `newStmtList()` creates an empty
+statement sequence; `result.add(body)` appends the supplied syntax.
+`static int` requires `n` to be known at compile time. Thus `repeatN(3)`
+builds three copies of the `echo` statement before the program runs;
+runtime prints three lines, with no loop counter needed for this example.
+A runtime user input cannot be the repeat count for this macro.
+
+`inspect` prints the AST while compiling and returns `x` as the code to
+execute. To observe both stages, use `echo inspect(1 + 2 * 3)`: compilation
+prints a tree; execution prints `7`. `announce` instead constructs a call
+whose function name is bound to `echo` and whose argument is a string
+literal node. Choose a macro over a template only when inspecting or
+constructing code structure is necessary.
 
 ---
 
@@ -1689,7 +1992,7 @@ try:
   let result = riskyOperation()
 except ValueError as e:
   echo "Value error: " & e.msg
-except TypeError, IOError:
+except IOError, OSError:
   echo "Type or IO error"
 except CatchableError as e:
   echo "Any catchable error: " & e.msg
@@ -1710,11 +2013,11 @@ raise newException(ConnectionError, "cannot connect to DB")
 
 ### Result Type Pattern (No Exceptions)
 
-Modern Nim style often avoids exceptions for expected failures:
+Wrapper types make absence or failure part of the declared return type:
 
 ```nim
 # Option[T] - value or nothing
-import std/options
+import std/[options, strutils]
 
 proc findUser(id: int): Option[string] =
   if id == 1:
@@ -1730,7 +2033,7 @@ echo user.get("unknown")   # → "Alice" (or default)
 
 # Chaining with options
 let upper = findUser(1).map(proc(s: string): string = s.toUpperAscii())
-echo upper   # → Some("ALICE")
+echo upper.get("unknown")   # → ALICE
 
 # Result[T, E] from the results library (like Rust's Result)
 # nimble install results
@@ -1753,6 +2056,23 @@ proc computation(): Result[int, string] =
   let x = ? divide(10.0, 2.0)   # return Err early if failed
   ok(int(x * 2))
 ```
+
+`Option[T]` means either one `T` or no value. `some("Alice")` carries a
+string, while `none(string)` still needs the type because there is no
+value from which to infer it. For `findUser(1)`, `map` runs the uppercase
+callback and produces a present `ALICE`; for a missing user, `map` skips
+the callback and keeps the option empty. Calling `.get("unknown")` then
+supplies the fallback. `.get()` without a fallback requires a present
+value and raises an error on an empty option.
+
+A `Result[T, E]` adds an error value of type `E` to explain failure.
+`results` is a third-party library, so its imports and `?` operator are
+separate from `std/options`. In `computation`, `?` unwraps a successful
+float or returns a failure from the enclosing procedure immediately.
+For `10/2`, it yields `5.0`, multiplication gives `10.0`, conversion gives
+`10`, and `ok` wraps that integer. Use an option for absence, a result
+for expected failure details, and exceptions for failures handled farther
+up the call stack.
 
 ### Defect vs CatchableError
 
@@ -1796,9 +2116,8 @@ proc worker(n: int) {.thread.} =
   echo "Worker " & $n
 
 # FlowVar: like Python's Future
-var tasks: seq[FlowVar[void]]
 for i in 0..4:
-  tasks.add(spawn worker(i))
+  spawn worker(i)
 
 # Wait for all
 sync()
@@ -1813,11 +2132,23 @@ echo ^f1    # ^ dereferences FlowVar (blocks if not done)
 echo ^f2
 ```
 
+A thread runs independently on a CPU; a `FlowVar[int]` is a pending
+result of a threadpool computation. Prefix `^` here waits for completion
+and extracts the result: `computeSquare(5)` yields `25`, so `echo ^f1`
+prints `25`. This use of `^` is different from sequence indexes such as
+`s[^1]`, where it counts backward from the end. Worker print order is
+not deterministic; the two explicit `echo` calls run in their shown order.
+
+Compile these examples with `--threads:on`. `std/threadpool` is deprecated
+in Nim 2.2; these examples explain existing `spawn`/`FlowVar` code.
+For new code, inspect the maintained package options named in your
+installed module's documentation. The direct `Thread` and `Channel`
+example below does not depend on the threadpool API.
+
 ### Channels
 
 ```nim
-import std/channels
-
+# Channel and Thread are supplied by system; compile with --threads:on.
 # Type-safe channels between threads
 var ch: Channel[int]
 ch.open()
@@ -1829,9 +2160,9 @@ ch.send(42)
 let val = ch.recv()
 
 # Non-blocking receive
-var data: int
-if ch.tryRecv(data):
-  echo data
+let received = ch.tryRecv()
+if received.dataAvailable:
+  echo received.msg
 
 # Close
 ch.close()
@@ -1856,7 +2187,22 @@ createThread(t1, producer)
 createThread(t2, consumer)
 joinThread(t1)
 joinThread(t2)
+channel.close()    # close only after both users have finished
 ```
+
+A **channel** transfers typed messages between threads. `send` puts a
+message in the channel; `recv` waits until one is available. `tryRecv`
+returns immediately with a tuple containing `dataAvailable` and `msg`;
+read `msg` only when the flag is true. Closing is a lifecycle operation,
+not an end-of-stream message to a blocked receiver.
+
+The producer sends `item 0` through `item 9`, then an empty-string
+sentinel. The consumer prints ten `Got: item ...` lines and exits when it
+receives the sentinel. This reserves the empty string as a control value;
+use a tagged message type if empty strings are valid data. Both threads
+are joined before the channel is closed, so neither can access a closed
+channel. Channels are designed for direct `Thread` use, not this
+standard library's threadpool workers.
 
 ### Async/Await
 
@@ -1874,33 +2220,67 @@ async def main():
 
 ```nim
 import std/asyncdispatch
-import std/asynchttpserver
 
-# Async proc
-proc fetchUrl(url: string): Future[string] {.async.} =
-  # ... http request ...
-  result = "response body"
+# Simulate an I/O wait without depending on a network service.
+proc delayedLabel(label: string, delayMs: int): Future[string] {.async.} =
+  await sleepAsync(delayMs)
+  return label
 
-# Await
 proc main() {.async.} =
-  let r1 = fetchUrl("http://example.com/1")
-  let r2 = fetchUrl("http://example.com/2")
-
-  # Run concurrently
-  let (result1, result2) = await (r1, r2)
+  let first = delayedLabel("first", 20)
+  let second = delayedLabel("second", 1)
+  # Both operations have already started, so their waits overlap.
+  let result1 = await first
+  let result2 = await second
   echo result1
   echo result2
 
-# Run the event loop
 waitFor main()
+# Output:
+# first
+# second
+```
 
-# Async HTTP server
+A **future** is a container for a result that may not be ready yet.
+`Future[string]` eventually supplies a string, while `Future[void]`
+signals completion without a result value. `{.async.}` asks a macro to
+transform the procedure into resumable steps; `await` pauses that
+procedure while the event loop can process other work.
+
+Both `delayedLabel` calls start before either result is awaited. The
+second timer can complete first, but `main` prints in its written order:
+first it awaits and prints `first`, then it reads the already completed
+second future and prints `second`. Writing `await delayedLabel(...)`
+for each call in sequence would start the second only after the first
+finished. `sleepAsync` takes milliseconds, unlike Python's
+`asyncio.sleep`, whose delay is in seconds.
+
+Use `waitFor` at a synchronous entry point to drive the event loop until
+a future completes. Use `await` inside an async procedure. Neither
+operation makes CPU-intensive calculations run on multiple cores; long
+synchronous work still delays the event loop. Standard `asyncdispatch`
+does not provide Python's tuple form `await (first, second)`; await the
+started futures individually or use its supported `all` combinator.
+See the [official asyncdispatch documentation](https://nim-lang.org/docs/asyncdispatch.html)
+for the future and dispatcher model.
+
+A separate HTTP server example uses the same mechanism:
+
+```nim
+import std/[asyncdispatch, asynchttpserver]
+
 proc handleRequest(req: Request) {.async.} =
   await req.respond(Http200, "Hello, World!")
 
-var server = newAsyncHttpServer()
+let server = newAsyncHttpServer()
 waitFor server.serve(Port(8080), handleRequest)
 ```
+
+`serve` waits for connections and schedules the handler for each request.
+`req.respond` itself returns a future because sending a response can
+wait for socket readiness; `await` keeps the handler alive until that
+send completes. The final `waitFor` intentionally runs the server until
+it is stopped, rather than producing a single finite result.
 
 ---
 
@@ -1909,18 +2289,26 @@ waitFor server.serve(Port(8080), handleRequest)
 This is where Nim gives you unique flexibility. Python hides memory entirely;
 Nim lets you choose your memory strategy:
 
-### Default: ARC/ORC (Automatic Reference Counting)
+### Default: ORC, with ARC as an Alternative
 
 ```nim
-# Default in modern Nim: ARC (Automatic Reference Counting)
-# or ORC (for cyclic structures)
-# Compile with: nim c --gc:arc myfile.nim
-#               nim c --gc:orc myfile.nim (handles cycles)
+# Nim 2 default: ORC (reference counting plus cycle collection).
+# Explicit selection:
+# nim c --mm:arc myfile.nim    # reference counting, no cycle collector
+# nim c --mm:orc myfile.nim    # handles reference cycles too
 
-# No GIL! True parallelism possible.
-# Deterministic destruction (destructors run immediately)
-# No stop-the-world GC pauses
+# Most values are cleaned up when no owning references remain.
+# Shared mutable state across threads still requires careful coordination.
 ```
+
+Reference counting tracks how many owners keep a managed value alive.
+When the final owner releases an acyclic value, its cleanup can run.
+A cycle is different: two objects can keep references to each other even
+when the program has no path to either. ORC adds cycle collection; ARC
+alone does not reclaim such cycles automatically. Prefer the default
+unless a measured requirement justifies a different memory mode.
+The [official memory-management guide](https://nim-lang.org/docs/mm.html)
+describes these strategies and their tradeoffs.
 
 ### Manual Memory Management
 
@@ -1939,18 +2327,29 @@ ip[] = 42
 echo ip[]                     # → 42
 dealloc(ip)
 
-# Stack allocation (automatic, no heap)
-var local: int = 42           # on stack, freed when scope exits
+# Ordinary local values need no explicit dealloc.
+var local: int = 42           # stored according to compiler optimization
 ```
 
-### Custom Allocators
+`ptr int` is a raw typed pointer, and `p[]` reads or writes its target.
+`alloc0` returns untyped memory, so `cast[ptr int]` tells the compiler how
+to interpret it; that cast does not validate the address or its lifetime.
+The steps are allocate storage, store `42`, read `42`, then free storage.
+After `dealloc`, the pointer must never be dereferenced again.
+
+Managed `ref` values and raw `ptr` values follow different ownership
+rules. Choose managed objects for ordinary program data. Use raw memory
+for a measured systems requirement or an external API, with exactly one
+responsible owner and an explicit release path.
+
+### Memory-Mapped Files
 
 ```nim
-# Memory pool for performance-critical code
+# Memory mapping exposes a file through a memory address.
 import std/memfiles
 
 # mmap a file into memory
-let mf = memfiles.open("bigfile.dat")
+var mf = memfiles.open("bigfile.dat")
 # work with mf.mem pointer directly
 mf.close()
 ```
@@ -1960,33 +2359,49 @@ mf.close()
 ```nim
 type
   Resource = object
-    handle: int
+    handle: int     # 0 means no owned handle in this teaching model
 
 proc `=destroy`(r: var Resource) =
-  ## Called automatically when Resource goes out of scope
   if r.handle != 0:
-    closeHandle(r.handle)
-    echo "Resource " & $r.handle & " destroyed"
+    # A real wrapper would call its library's release function here.
+    echo "Release " & $r.handle
+    r.handle = 0
 
-proc `=copy`(dst: var Resource, src: Resource) =
-  ## Called on copy — you can make this a compile error
-  {.error: "Resource cannot be copied".}
+proc `=copy`(dst: var Resource, src: Resource) {.error.}
 
 proc `=sink`(dst: var Resource, src: Resource) =
-  ## Move semantics — transfer ownership
+  `=destroy`(dst)       # release any resource already owned by destination
   dst.handle = src.handle
 
 block:
-  let r = Resource(handle: 42)
-  # use r...
-# r goes out of scope here, destructor called automatically
+  var first = Resource(handle: 42)
+  var second = move(first)
+  echo second.handle
+# Output:
+# 42
+# Release 42
 ```
+
+An **owner** is the value responsible for releasing a resource.
+`=destroy` runs when that owning value is cleaned up. `=copy` marked
+`{.error.}` rejects ordinary duplication, which could otherwise make two
+owners release the same external handle. `=sink` transfers ownership into
+a destination, first releasing its previous resource if needed.
+
+`move(first)` transfers its value and leaves `first` in its default
+moved-from state. `second` now owns `42`; leaving the block releases it
+once. The example prints the release instead of opening an actual OS
+resource so that the ownership steps are visible. In production, follow
+the resource library's invalid-handle and release rules exactly. Prefer
+`defer` for local cleanup; write custom hooks when a reusable type must
+carry ownership across calls and assignments.
 
 ---
 
 ## 16. C Interop
 
-One of Nim's greatest strengths — calling C libraries is trivial:
+Nim can call C functions through declarations that describe their ABI
+(the calling convention and binary types expected by the compiled library):
 
 ```python
 # Python - requires ctypes or cffi, painful
@@ -2001,7 +2416,7 @@ lib.myfunction.restype = ctypes.c_int
 proc myFunction(x: cint): cint {.importc: "myFunction", header: "mylib.h".}
 
 # Or link directly
-proc strlen(s: cstring): cint {.importc, header: "<string.h>".}
+proc strlen(s: cstring): csize_t {.importc, header: "<string.h>".}
 
 # Call it
 let s: cstring = "hello"
@@ -2033,6 +2448,24 @@ int myInlineCFunc(int x) {
 }
 """.}
 ```
+
+A **pragma** is compiler metadata inside `{. ... .}`. In the binding,
+`importc` means the implementation comes from C; `header` supplies the
+C declaration to generated code. `cint`, `cdouble`, and `csize_t` match
+C's `int`, `double`, and `size_t`, rather than guessing from Nim's `int`.
+The `strlen` example uses `csize_t` because that is C's actual return type.
+
+`cstring` is a pointer to zero-terminated bytes, not an owning Nim string.
+For literal `"hello"`, C counts five bytes before the terminating zero,
+returns `5`, and `echo` prints it. A zero inside a Nim string would stop
+C's count early. Keep backing storage alive for the entire foreign call;
+do not assume C may retain or free a temporary pointer you pass.
+
+`header` locates declarations; it does not link an implementation.
+`{.link.}` names an object/archive file and `{.passl.}` forwards a linker
+argument. The `mylib` declarations are sketches requiring your own header
+and compiled library. Use `{.emit.}` only when a normal import declaration
+cannot express the required integration; emitted C bypasses Nim's checks.
 
 ---
 
@@ -2078,7 +2511,7 @@ with open("output.txt", "w") as f:
 ```
 
 ```nim
-import std/[os, io, streams]
+import std/[os, syncio]
 
 # Read entire file
 let content = readFile("file.txt")
@@ -2090,25 +2523,39 @@ writeFile("output.txt", "hello\n")
 for line in lines("file.txt"):
   echo line
 
-# File streams (for large files or more control)
-let f = open("file.txt", fmRead)
-defer: f.close()    # like Python's 'with' — closes on scope exit
+block:
+  # File handles (for large files or more control)
+  let f = open("file.txt", fmRead)
+  defer: f.close()    # like Python's 'with' — closes on scope exit
 
-var line: string
-while f.readLine(line):
-  echo line
+  var line: string
+  while f.readLine(line):
+    echo line
 
-# Write with stream
-let out = open("output.txt", fmWrite)
-defer: out.close()
-out.writeLine("Hello")
-out.write("no newline")
+  # Write through a file handle
+  let output = open("output.txt", fmWrite)
+  defer: output.close()
+  output.writeLine("Hello")
+  output.write("no newline")
 
-# Append
-let app = open("log.txt", fmAppend)
-defer: app.close()
-app.writeLine("new log entry")
+  # Append
+  let app = open("log.txt", fmAppend)
+  defer: app.close()
+  app.writeLine("new log entry")
 ```
+
+`defer` registers cleanup at the current scope's exit, including early
+return or an exception. It runs only after execution reaches the `defer`:
+if `open` fails, there is no opened file to close. Put a file's lifetime
+inside a procedure or explicit block, then register cleanup immediately
+after acquisition. Several `defer` actions run in reverse registration
+order, so nested dependencies are released from the inside out.
+
+`readFile` loads the whole file into memory. `lines(path)` opens and
+iterates the file for you, yielding lines without their line endings.
+Use a `File` handle when you need control over incremental reads/writes,
+and a stream abstraction from `std/streams` for a common interface to
+several kinds of input.
 
 ### Path Operations
 
@@ -2217,6 +2664,27 @@ import mymodule except privateHelper
 include myfile    # pastes the file content (rarely used)
 ```
 
+The trailing `*` exports a declaration to importing modules; it does not
+mean multiplication here. Exporting `PublicType*` does not automatically
+export its fields, so `value*` is marked separately. `import mymodule`
+brings exported names into scope and still permits qualification such as
+`mymodule.helper()`. `from mymodule import nil` loads the module while
+requiring that qualification, which helps resolve name collisions.
+
+For a module that is also runnable, use a compile-time entry-point guard:
+
+```nim
+proc helper*(): int = 42
+
+when isMainModule:
+  echo helper()       # → 42 only when this module is the entry point
+```
+
+Importing this module makes `helper` available but omits the guarded
+print. This is Nim's equivalent of Python's `if __name__ == "__main__"`.
+`include` pastes code into the current module rather than creating a
+separate namespace; prefer `import` for reusable libraries.
+
 ### Standard Library Organization
 
 ```nim
@@ -2266,6 +2734,14 @@ class TestMath(unittest.TestCase):
 import std/unittest
 
 suite "Math operations":
+  setup:
+    # Runs before each following test.
+    echo "Setting up..."
+
+  teardown:
+    # Runs after each following test.
+    echo "Tearing down..."
+
   test "addition":
     check add(2, 3) == 5
     check add(-1, 1) == 0
@@ -2274,16 +2750,10 @@ suite "Math operations":
     check 10 div 2 == 5
 
   test "divide by zero raises":
+    var denominator = 0
     expect(DivByZeroDefect):
-      discard 10 div 0
+      discard 10 div denominator
 
-  setup:
-    # Runs before each test
-    echo "Setting up..."
-
-  teardown:
-    # Runs after each test
-    echo "Tearing down..."
 
 # Run with: nim r tests/mytest.nim
 # Or: nimble test
@@ -2296,13 +2766,27 @@ check someString.contains("substring")
 require someValue != nil   # stops test on failure (unlike check)
 ```
 
+`suite` groups tests; `test` runs a named body. `check` records a failed
+condition and continues so other checks can report their own failures.
+`require` stops the current test on failure, which is useful before
+accessing a value whose presence is essential. `expect` passes only if
+its body raises one of the requested exception types.
+
+Keep a deliberate failing operation at runtime when testing an exception:
+constant `10 div 0` may be rejected by compile-time evaluation. For
+example, assign a denominator to `var denominator = 0`, then evaluate
+`discard 10 div denominator` inside `expect(DivByZeroDefect)`. Prefer
+testing recoverable application errors in normal tests; a defect usually
+indicates a programming bug.
+
 ### Testing Patterns
 
 ```nim
 import std/unittest
 
-# Test with message
-check(result == 42, "Expected 42 but got " & $result)
+# Attach context to failures with checkpoint, then assert the condition.
+checkpoint "Expected result to be 42"
+check result == 42
 
 # Multiple assertions in one check using and
 check(x > 0 and x < 100)
@@ -2316,7 +2800,7 @@ static:
   doAssert sizeof(int32) == 4
 
 # Benchmark within tests (rough)
-import std/monotimes
+import std/[monotimes, times]
 test "performance":
   let start = getMonoTime()
   myExpensiveOperation()
@@ -2353,16 +2837,26 @@ nimble release   # run release task
 nimble bench     # run bench task
 ```
 
+A Nimble `task` gives a name to a sequence of build actions. Calling
+`nimble test` runs the body of `task test`; its `exec` compiles and runs
+the specified test entry point. A task is not automatically a language
+feature of a `.nim` source file: these declarations belong in the
+`.nimble` package file. Keep the commands reproducible from the project
+root so contributors and CI invoke the same checks.
+
 ### Compile-Time Configuration
 
-```nim
+```bash
 # Pass -d: flags to control compilation
 nim c -d:release myapp.nim       # optimized
-nim c -d:debug myapp.nim         # with debug info
+nim c --debugger:native myapp.nim # native debugger information
 nim c -d:ssl myapp.nim           # enable SSL
-nim c -d:danger myapp.nim        # maximum speed (remove all checks)
+nim c -d:danger myapp.nim        # disables ordinary safety checks
 nim c -d:myCustomFlag myapp.nim  # custom flag
 
+```
+
+```nim
 # In code, check flags:
 when defined(ssl):
   import openssl
@@ -2402,15 +2896,18 @@ echo numbers.foldl(a + b)           # sum → 55
 echo numbers.any(proc(x:int):bool = x > 9)  # → true
 echo numbers.all(proc(x:int):bool = x > 0)  # → true
 echo numbers.zip(@["a","b","c"])     # zip
-echo numbers[0..4].product()         # product of first 5
+echo numbers[0..4].foldl(a * b, 1)   # → 120, product of first 5
 ```
 
 ### String Processing Pipeline
 
 ```nim
-import std/[strutils, sequtils]
+import std/[strutils, sequtils, strformat]
 
-let csv = "alice,30,nyc\nbob,25,la\ncharlie,35,chicago"
+let csv = """
+alice,30,nyc
+bob,25,la
+charlie,35,chicago"""
 
 let records = csv
   .splitLines()
@@ -2421,6 +2918,18 @@ let records = csv
 for r in records:
   echo &"{r.name} is {r.age} from {r.city}"
 ```
+
+A pipeline passes each operation's returned collection into the next.
+For the first CSV row, `splitLines` supplies `"alice,30,nyc"`;
+`split(",")` produces `@["alice", "30", "nyc"]`; the final `mapIt`
+builds `(name: "alice", age: 30, city: "nyc")`. The loop therefore prints
+`Alice`'s lowercase input spelling: `alice is 30 from nyc`.
+
+The length filter rejects malformed field counts but does not guarantee
+that the age is numeric; `parseInt` can still raise `ValueError`. This is
+a delimiter-splitting example, not a complete CSV parser: quoted commas
+need a library such as `std/parsecsv`. Name intermediate collections when
+it makes validation or error reporting easier to follow.
 
 ### Memoization
 
@@ -2441,6 +2950,15 @@ fibonacci = memoize(proc(n: int): int =
 
 echo fibonacci(40)   # fast!
 ```
+
+**Memoization** stores a function's previous results in a lookup table.
+The returned closure shares `cache` across calls. On the first `f(3)`,
+`3` is absent, so it computes and stores the result; the next `f(3)`
+returns the stored value without calling the wrapped function.
+For recursive Fibonacci, repeated subproblems such as `fibonacci(2)`
+then reuse results. Choose this when the function returns the same answer
+for the same input and the cache's memory growth is acceptable. It is
+not a synchronization mechanism for concurrent callers.
 
 ### Type State Pattern
 
@@ -2467,6 +2985,15 @@ let content = opened.read()   # fine
 let closed = opened.close()
 # closed.read()   # COMPILE ERROR: read requires Opened, not Closed
 ```
+
+`distinct string` creates a new static type with string storage but no
+automatic interchangeability. Converting `Unopened` to `Opened` documents
+a permitted transition, so `read(Closed(...))` does not type-check.
+This example models a path label, not an actual open file: `read` calls
+`readFile` each time, and `close` only changes the wrapper type. The old
+`opened` value still exists, so these wrappers alone do not enforce
+single use or guarantee that a file remains open. Use them for operation
+contracts; combine with ownership when real resource lifetime matters.
 
 ### Builder Pattern
 
@@ -2513,6 +3040,15 @@ echo query
 # → SELECT * FROM users WHERE age > 18 AND active = true ORDER BY name LIMIT 10
 ```
 
+Each builder procedure returns a new `QueryBuilder` value. Starting
+with table `users`, the two `where` calls accumulate two conditions;
+`build` joins them with ` AND `, then adds ordering and the limit.
+The chaining syntax is UFCS over those returned values, not mutation of
+one Python-style instance. Import `std/strutils` for `join`.
+This example assembles trusted SQL fragments to demonstrate the builder;
+for values supplied by users, use your database driver's parameters
+rather than inserting text into SQL.
+
 ---
 
 ## 22. Metaprogramming
@@ -2536,6 +3072,20 @@ proc isEven(n: static int): bool =
 const check = isEven(4)   # true, computed at compile time
 ```
 
+`static` has two related uses. A `static:` block executes code in the
+compiler. A parameter such as `n: static int` requires a compile-time
+known integer, allowing specialization on its value. That parameter
+constraint alone does not mean every call's entire body must produce a
+compile-time result; assigning the call to `const` requests that result
+during compilation.
+
+For `fib10`, the compiler starts `a=1`, `b=1` and performs the loop,
+including the simultaneous tuple assignment. After the first two
+iterations the pairs are `(1, 2)` and `(2, 3)`; after eight, `b=55`.
+The runtime executable prints that already computed `55`. Choose a
+constant computation for fixed tables or configuration, and ordinary
+runtime code for values depending on input.
+
 ### Type Information at Compile Time
 
 ```nim
@@ -2546,9 +3096,9 @@ echo name(int)          # → "int"
 echo name(seq[string])  # → "seq[string]"
 
 # Check type properties
-echo isOrdinal(int)     # → true
-echo isOrdinal(float)   # → false
-echo genericParams(seq[int])  # → (int)
+echo int is Ordinal     # → true
+echo float is Ordinal   # → false
+echo genericParams(seq[int])  # → (int,)
 
 # sizeof at compile time
 static:
@@ -2589,8 +3139,20 @@ describe "my module":
     assert 1 + 1 == 2
 
   it "handles edge cases":
-    assert @[].len == 0
+    assert newSeq[int]().len == 0
 ```
+
+A **DSL**, or domain-specific language, is notation tailored to one
+kind of task. Here the macros preserve ordinary nested Nim statements
+while adding descriptive output. `name.strVal` reads a string literal
+node during compilation, `newStrLitNode` constructs another literal,
+and `newCall("echo", ...)` builds a runtime print statement.
+
+The generated code prints `Suite: my module`, then `  Test: does
+something`, runs the first assertion, then prints `  Test: handles edge
+cases` and runs the second. It is not an isolated test framework: a
+failed assertion aborts the normal flow. Use `std/unittest` for actual
+tests, and write a DSL only when its notation improves a recurring task.
 
 ---
 
@@ -2602,7 +3164,7 @@ describe "my module":
 # echo: basic print
 echo "value = ", x
 
-# debugEcho: only in debug builds
+# debugEcho: diagnostic output (not automatically removed in release builds)
 debugEcho "Debug: " & $x
 
 # repr: detailed string representation
@@ -2659,7 +3221,7 @@ nim c --profiler:on --stackTrace:on -d:memProfiler myapp.nim
 
 ```nim
 # Manual timing
-import std/monotimes
+import std/[monotimes, times]
 
 let start = getMonoTime()
 myOperation()
@@ -2673,9 +3235,31 @@ myOperation()
 echo "CPU time: " & $(cpuTime() - t0)
 ```
 
+Wall-clock and CPU measurements answer different questions.
+`getMonoTime()` is a monotonic clock: subtracting two readings measures
+elapsed duration without being affected by adjustments to calendar time.
+`cpuTime()` measures CPU time used by the process, so waiting on a socket
+need not increase it like elapsed time. Choose elapsed time for perceived
+latency and CPU time for computation cost. Repeat realistic workloads
+before drawing performance conclusions from a single short interval.
+
+`assert` may be disabled by build options; `doAssert` remains an explicit
+check even when ordinary assertions are disabled. Neither replaces
+handling a recoverable bad user input. `debugEcho` is not a release-mode
+logging switch: wrap diagnostics in `when defined(debug)` if you want a
+custom `-d:debug` flag to control whether they are compiled.
+
 ---
 
 ## 24. Style and Conventions
+
+A convention gives the reader a useful expectation before inspecting the
+implementation. In `proc publicProc*()`, `proc` declares a procedure,
+`publicProc` names it, and `*` exports it. In `PublicType*`, the leading
+capital suggests a type while the same suffix controls visibility.
+These are different signals: changing capitalization does not export a
+name. Choose descriptive names first, then apply the spelling convention
+consistently across declarations and call sites.
 
 ### Naming Conventions
 
@@ -2752,20 +3336,20 @@ proc buildReport(data: seq[int]): string =
 let:         value won't change (prefer this by default)
 var:         value needs to change
 const:       compile-time constant
-static let:  computed at compile time, stored as constant
+static:      execute a block at compile time
 
 proc:        regular procedure (most things)
-func:        pure function (no side effects, no I/O)
+func:        procedure with noSideEffect checking (no ordinary I/O/global mutation)
 method:      virtual dispatch (inheritance hierarchies)
 template:    compile-time code reuse, zero overhead
 macro:       AST transformation, DSLs
 iterator:    produce sequences of values
 
-object:      value type (stack, copied)
+object:      value semantics (storage depends on where it is used)
 ref object:  reference type (heap, shared)
 
 seq[T]:      dynamic array (most common collection)
-array[N,T]:  fixed-size array (stack, for performance)
+array[N,T]:  fixed-size array; size is part of its type
 Table[K,V]:  hash map (when you need arbitrary keys)
 set[T]:      bit set (for enums and small ints, very fast)
 HashSet[T]:  hash set (for arbitrary types)
@@ -2815,7 +3399,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `a or b`               | `a or b`                      |
 | `not a`                | `not a`                       |
 | `a == b`               | `a == b`                      |
-| `a is b`               | `a == b` (for values)         |
+| `a is b`               | reference `==` only for identity         |
 | `True/False`           | `true/false`                  |
 | `None`                 | `nil`                         |
 | `x ** 2`               | `x ^ 2` or `x * x`            |
@@ -2847,11 +3431,11 @@ HashSet[T]:  hash set (for arbitrary types)
 | `type(x)`                     | `typeof(x)`                      |
 | `isinstance(x, T)`            | `x of T` (ref types) or `x is T` |
 | `hasattr(x, "f")`             | `compiles(x.f)`                  |
-| `id(x)`                       | `cast[int](x.addr)`              |
+| `id(x)`                       | no general identity for value types |
 | `sys.maxsize`                 | `high(int)`                      |
 | `float('inf')`                | `Inf`                            |
 | `float('nan')`                | `NaN`                            |
-| `int` (arbitrary precision)   | `Int` (from std/bigints)         |
+| `int` (arbitrary precision)   | `BigInt` (third-party `bigints` package)         |
 
 #### Arithmetic and Comparison
 
@@ -2872,8 +3456,8 @@ HashSet[T]:  hash set (for arbitrary types)
 | `a > b`               | `a > b`                                 |
 | `a <= b`              | `a <= b`                                |
 | `a >= b`              | `a >= b`                                |
-| `a is b`              | `a == b` (values) or `a.addr == b.addr` |
-| `a is not b`          | `a != b`                                |
+| `a is b`              | reference `==` for shared object identity |
+| `a is not b`          | reference `!=` for identity; values differ |
 | `a and b`             | `a and b`                               |
 | `a or b`              | `a or b`                                |
 | `not a`               | `not a`                                 |
@@ -2883,7 +3467,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `~a` (bitwise not)    | `not a`                                 |
 | `a << n`              | `a shl n`                               |
 | `a >> n`              | `a shr n`                               |
-| `1 < x < 10`          | `x in 1..<10` or `1 < x and x < 10`     |
+| `1 < x < 10`          | `1 < x and x < 10`     |
 
 #### Strings
 
@@ -2892,7 +3476,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `"hello"`            | `"hello"`                           |
 | `'hello'`            | `"hello"` (no single-quote strings) |
 | `r"\n"` (raw)        | `r"\n"` (raw)                       |
-| `b"bytes"`           | `"bytes"` cast to `seq[byte]`       |
+| `b"bytes"`           | byte string, or explicit `seq[byte]` construction |
 | `f"Hi {name}"`       | `&"Hi {name}"` (strformat)          |
 | `"a" + "b"`          | `"a" & "b"`                         |
 | `"x" * 3`            | `"x".repeat(3)`                     |
@@ -2913,7 +3497,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `s.find(sub)`        | `s.find(sub)`                       |
 | `s.count(sub)`       | `s.count(sub)`                      |
 | `s.format(...)`      | `&"..."` or `format(...)`           |
-| `s.encode("utf-8")`  | `s.toBytes()`                       |
+| `s.encode("utf-8")`  | UTF-8 string already stores encoded bytes |
 | `str(x)`             | `$x`                                |
 | `ord('a')`           | `ord('a')`                          |
 | `chr(65)`            | `char(65)`                          |
@@ -2939,8 +3523,8 @@ HashSet[T]:  hash set (for arbitrary types)
 | `lst.extend(lst2)`         | `lst.add(lst2)`                      |
 | `lst.insert(i,x)`          | `lst.insert(x, i)`                   |
 | `lst.pop()`                | `lst.pop()`                          |
-| `lst.pop(i)`               | `lst.delete(i)`                      |
-| `lst.remove(x)`            | `lst.del(lst.find(x))`               |
+| `lst.pop(i)`               | save `lst[i]`, then `lst.delete(i)`                      |
+| `lst.remove(x)`            | find index, check it, then `delete(index)`               |
 | `lst.index(x)`             | `lst.find(x)`                        |
 | `x in lst`                 | `x in lst`                           |
 | `lst.count(x)`             | `lst.count(x)`                       |
@@ -2962,8 +3546,8 @@ HashSet[T]:  hash set (for arbitrary types)
 | `[x for x in lst if p(x)]` | `lst.filterIt(p(it))`                |
 | `functools.reduce(f,lst)`  | `lst.foldl(f(a,b))`                  |
 | `itertools.chain(a,b)`     | `concat(a, b)`                       |
-| `itertools.islice(it,n)`   | `lst.take(n)` (from sequtils)        |
-| `itertools.groupby(lst,f)` | `lst.groupBy(f)` (from sequtils)     |
+| `itertools.islice(it,n)`   | consume an iterator with a counted loop        |
+| `itertools.groupby(lst,f)` | implement grouping with a loop/table     |
 | `collections.deque`        | `Deque[T]` (from std/deques)         |
 | `heapq`                    | `HeapQueue[T]` (from std/heapqueue)  |
 
@@ -3020,7 +3604,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `s1 <= s2`     | `s1 <= s2` (subset)                               |
 | `s1 < s2`      | `s1 < s2` (proper subset)                         |
 | `len(s)`       | `s.len` or `card(s)`                              |
-| `frozenset(s)` | `set[T]` (all Nim sets are immutable value types) |
+| `frozenset(s)` | no direct equivalent; Nim `set[T]` can be mutated |
 
 #### Functions
 
@@ -3083,7 +3667,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `def __len__(self):`         | `proc len(f: Foo): int =`                |
 | `def __getitem__(self,i):`   | `proc \`[]\`(f: Foo, i: int): T =`       |
 | `def __setitem__(self,i,v):` | `proc \`[]=\`(f: var Foo, i:int, v:T) =` |
-| `def __contains__(self,x):`  | `proc \`in\`(x: T, f: Foo): bool =`      |
+| `def __contains__(self,x):`  | `proc contains(f: Foo, x: T): bool =`      |
 | `def __iter__(self):`        | `iterator items(f: Foo): T =`            |
 | `self.x`                     | `f.x`                                    |
 | `super().__init__()`         | `procCall init(Base(self))`              |
@@ -3091,7 +3675,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `@staticmethod`              | `proc` (no self param)                   |
 | `@classmethod`               | (no direct equiv, use module-level proc) |
 | `@property`                  | proc with same name as field (UFCS)      |
-| `@abstractmethod`            | `{.base.}` pragma on method              |
+| `@abstractmethod`            | explicit design; `{.base.}` supplies a base method              |
 | `__slots__`                  | default (Nim objects have no dict)       |
 | `dataclasses.dataclass`      | `type Foo = object` with fields          |
 | `NamedTuple`                 | `tuple[field: Type]`                     |
@@ -3113,7 +3697,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `Exception`             | `CatchableError`                          |
 | `RuntimeError`          | `CatchableError`                          |
 | `ValueError`            | `ValueError`                              |
-| `TypeError`             | `TypeError`                               |
+| `TypeError`             | usually a compile-time type mismatch     |
 | `IndexError`            | `IndexDefect`                             |
 | `KeyError`              | `KeyError`                                |
 | `IOError`               | `IOError`                                 |
@@ -3175,8 +3759,8 @@ HashSet[T]:  hash set (for arbitrary types)
 | `async def f():`             | `proc f() {.async.}`       |
 | `await x`                    | `await x`                  |
 | `asyncio.run(f())`           | `waitFor f()`              |
-| `asyncio.gather(a,b)`        | `await (a, b)`             |
-| `asyncio.sleep(n)`           | `await sleepAsync(n)`      |
+| `asyncio.gather(a,b)`        | start both futures, then await each             |
+| `asyncio.sleep(n)`           | `await sleepAsync(n * 1000)` (milliseconds)      |
 
 #### I/O
 
@@ -3221,7 +3805,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `datetime`     | `std/times`                                 |
 | `time`         | `std/times`, `std/monotimes`                |
 | `pathlib`      | `std/os` (path functions)                   |
-| `io`           | `std/streams`, `std/io`                     |
+| `io`           | `std/streams`, `std/syncio`                     |
 | `collections`  | `std/tables`, `std/deques`, `std/heapqueue` |
 | `itertools`    | `std/sequtils`, `std/sugar`                 |
 | `functools`    | `std/sugar`, manual closures                |
@@ -3244,7 +3828,7 @@ HashSet[T]:  hash set (for arbitrary types)
 | `argparse`     | `std/parseopt` or `cligen` package          |
 | `pprint`       | `std/json` (pretty)                         |
 | `copy`         | value semantics (just assign)               |
-| `struct`       | `std/marshal` or cast                       |
+| `struct`       | explicit binary encoding/decoding           |
 | `ctypes`       | `{.importc.}` pragma                        |
 
 ---
@@ -3340,7 +3924,7 @@ proc findUser(id: int): Option[User] =
 
 let user = findUser(42)
 
-# Option forces you to handle the missing case
+# Check for absence before extracting without a default.
 if user.isSome:
   echo user.get().name
 
@@ -3476,7 +4060,7 @@ type
 let circle = Shape(kind: Circle, radius: 5.0)
 let rect   = Shape(kind: Rectangle, width: 10.0, height: 5.0)
 
-# Access is safe - compiler enforces checking kind first
+# Branch on kind before reading variant fields; a wrong field can raise FieldDefect.
 proc area(s: Shape): float =
   case s.kind
   of Circle:    3.14159 * s.radius * s.radius
@@ -3509,34 +4093,52 @@ def slow_function():
 ```
 
 ```nim
-import std/times
+import std/[monotimes, times, os, macros]
 
-# Template approach (wraps any code block)
-template timed(name: string, body: untyped): untyped =
-  let start = now()
-  body
-  let elapsed = now() - start
-  echo name & " took " & $elapsed.inMilliseconds & "ms"
+# Wrap a code block; defer reports timing even on early exit.
+template timed(label: string, body: untyped) =
+  block:
+    let started = getMonoTime()
+    defer:
+      echo label & " took " & $(getMonoTime() - started).inMilliseconds & "ms"
+    body
 
 timed("slow operation"):
-  sleep(1000)
+  sleep(10)
 
-# For wrapping specific proc types, use a macro
-import std/macros
-
+# A macro pragma modifies a procedure's body at compile time.
 macro timedProc(p: untyped): untyped =
-  # AST transformation that wraps a proc with timing
-  let procName = p[0]
-  let body = p[^1]
-  p[^1] = quote do:
-    let start = now()
-    `body`
-    echo `procName`.repr & " took " & $(now() - start).inMilliseconds & "ms"
-  p
+  result = copyNimTree(p)
+  let originalBody = p.body
+  let label = newLit(p.name.strVal)
+  result.body = quote do:
+    let started = getMonoTime()
+    defer:
+      echo `label` & " took " & $(getMonoTime() - started).inMilliseconds & "ms"
+    `originalBody`
 
-proc slowFunction() {.timedProc.} =
-  sleep(1000)
+proc slowFunction(): int {.timedProc.} =
+  sleep(10)
+  return 7
+
+echo slowFunction()
+# Two timing lines report measured durations; the final line is exactly 7.
 ```
+
+`timed` substitutes the body into a block with its own start time and
+cleanup. The macro goes a step further: `p` is the procedure declaration's
+syntax tree, `p.body` selects its statements, and `copyNimTree` preserves
+the original declaration while building a modified one. `newLit` embeds
+the procedure's name as a string literal, rather than a runtime function
+reference.
+
+Inside `quote do`, backtick-delimited names insert AST nodes, much as
+comma does in an Emacs Lisp backquote. The generated body starts a timer,
+registers a deferred report, then runs the original code. The explicit
+`return 7` still returns `7`, and `defer` reports before that return
+finishes. Measured milliseconds vary with the machine and scheduler.
+Use a template for a one-off code region; a macro pragma is useful when
+many whole procedures need the same transformation.
 
 ---
 
@@ -3551,10 +4153,9 @@ proc slowFunction() {.timedProc.} =
 ```
 
 ```nim
-# Nim - / gives float only if operands are float
-10 / 3      # COMPILE ERROR (ambiguous) or float in some contexts
-10 div 3    # → 3   integer division
-10.0 / 3.0  # → 3.333...
+echo 10 / 3       # → 3.3333333333333335, floating division
+echo 10 div 3     # → 3, integer division truncating toward zero
+echo -10 div 3    # → -3; Python -10 // 3 is -4
 ```
 
 ### 2. String Concatenation Type
@@ -3574,21 +4175,27 @@ echo "Value: " & $true  # works for any type
 
 ```python
 # Python - many things are falsy
-if not []:      # True
-if not 0:       # True
-if not "":      # True
-if not {}:      # True
+if not []:
+    print("empty list")    # prints empty list
+if not 0:
+    print("zero")          # prints zero
+if not "":
+    print("empty string")  # prints empty string
+if not {}:
+    print("empty dict")    # prints empty dict
 ```
 
 ```nim
-# Nim - ONLY nil and false are falsy
-# 0, "", @[], and {} are all TRUE
-if @[].len == 0:   # correct way
-if s == "":        # correct way
-if n == 0:         # correct way
+# Nim requires a bool condition; containers, numbers, and nil are not bools.
+let values = newSeq[int]()
+if values.len == 0:
+  echo "empty"             # → empty
+# if values: ...            # compile error, not a truthiness conversion
+# if 0: ...                 # compile error
+# if nil: ...               # compile error; use reference == nil
 ```
 
-### 4. No Implicit Return of Last Expression
+### 4. Return Values Must Fit the Procedure's Declared Type
 
 ```python
 # Python (in lambdas, expression = return value)
@@ -3640,16 +4247,25 @@ fns[2]()  # → 2
 ```
 
 ```nim
-# Nim - captures by value (with lexical binding)
+# A factory call creates a separate captured parameter for each closure.
+proc retain(value: int): proc(): int =
+  result = proc(): int = value
+
 var fns: seq[proc(): int]
 for i in 0..<3:
-  let captured = i     # capture the current value
-  fns.add(proc(): int = captured)
+  fns.add(retain(i))
 
 echo fns[0]()   # → 0
 echo fns[1]()   # → 1
 echo fns[2]()   # → 2
 ```
+
+Each `retain(i)` is a new function call with its own parameter binding.
+The three closures therefore keep `0`, `1`, and `2`. A temporary `let`
+inside a loop is not a general guarantee of a separate closure environment
+in Nim; a factory call makes the lifetime boundary explicit. Use
+`std/sugar`'s `capture` helper when its per-iteration capture notation
+better fits a larger loop.
 
 ### 7. Method vs Proc Dispatch
 

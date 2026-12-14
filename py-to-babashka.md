@@ -190,6 +190,15 @@ print(max(3, 8) + 2)
 A call is a list with the operation first: `(operation argument ...)`.
 Parentheses group expressions; indentation helps humans see the nesting.
 
+Follow the example from its smallest inner call to the outside:
+
+1. `(max 3 8)` returns `8`.
+2. The surrounding expression is now `(+ 8 2)`, which returns `10`.
+3. `(println 10)` prints `10`. Its own return value is `nil`.
+
+Use the parentheses to identify arguments. In `(+ (max 3 8) 2)`, the first
+argument to `+` is the result of a whole call, not the name `max` by itself.
+
 | Python | Babashka |
 |---|---|
 | `a + b` | `(+ a b)` |
@@ -296,6 +305,11 @@ port = int("8080")
 
 `parse-long` returning `nil` makes validation explicit. It does not raise the
 same exception as Python's `int`.
+
+This means `(when-not port ...)` can reject a failed parse, but it does not
+reject numeric zero: zero is truthy in Clojure. To require a usable port, test
+both conditions with `(and port (<= 1 port 65535))`. The `and` stops as soon as
+a condition is false, so a failed parse never reaches the numeric comparison.
 
 ---
 
@@ -427,6 +441,19 @@ When a long-lived process needs shared state, an atom holds a replaceable value:
 keep that function free of external side effects. Most short scripts need only
 local bindings and transformations.
 
+Read those three lines as separate actions:
+
+1. `(atom {:processed 0})` creates a container holding a map; `counters` names
+   the container.
+2. `swap!` passes its current map to `(update current-map :processed inc)` and
+   stores the returned map in the same container.
+3. `@counters` reads the value currently inside it. It is shorthand for
+   `(deref counters)`.
+
+The map is still immutable. The atom supplies the explicit place where a
+program can replace one map with another. The `!` in `swap!` is part of its
+name and conventionally signals an operation that changes state.
+
 ---
 
 ## 6. Functions
@@ -457,6 +484,18 @@ is the result. In `#(...)`, `%` is the first argument; `%1`, `%2`, and `%&` are
 available for multiple or remaining arguments. Do not nest `#(...)` literals;
 use `fn` for an inner function.
 
+The two square-producing expressions differ only in how the function is written:
+
+```clojure
+(fn [n] (* n n)) ; A function with one named parameter, n.
+#(* % %)        ; The same calculation with % naming its argument.
+```
+
+`mapv` calls that function once for each input value and collects its return
+values into a vector: `2` produces `4`, `3` produces `9`, and `4` produces `16`.
+Use `fn` when names help explain the calculation. Use `#(...)` for short
+functions whose arguments are clear from the surrounding call.
+
 ### Defaults and variable arguments
 
 ```python
@@ -475,8 +514,13 @@ def greet(name="world"):
 (add-all 1 2 3) ; => 6
 ```
 
-Each bracketed argument vector defines one supported arity. For many options,
-pass a map:
+Each bracketed argument vector defines one supported arity.
+
+An **arity** is the number of arguments a call accepts. In the `greet` definition,
+`[]` handles `(greet)` and calls `(greet "world")`; `[name]` handles a call with
+one argument. In `[& numbers]`, `&` collects all supplied arguments into one
+sequence named `numbers`. `(reduce + 0 numbers)` starts at zero and adds them.
+For many options, pass a map:
 
 ```clojure
 (require '[clojure.string :as str])
@@ -501,6 +545,12 @@ Map destructuring defaults apply to missing keys, not keys present with `nil`.
 ```
 
 `apply` supplies a collection as positional arguments, like Python's `f(*args)`.
+
+For example, `(apply max [3 9 4])` makes the call `(max 3 9 4)`. By contrast,
+`partial` creates a new function with some arguments already filled in:
+`(partial + 10)` waits for another number, and calling it with `5` computes
+`(+ 10 5)`. Use `apply` when you already have the arguments in a collection;
+use `partial` when you want to pass a configured function to another function.
 
 ---
 
@@ -652,6 +702,12 @@ Maps and keywords can act as lookup functions:
 (mapv :name [{:name "Maya"} {:name "Leo"}]) ; => ["Maya" "Leo"]
 ```
 
+In that last call, `mapv` receives `:name` as its function. For each row it
+performs a lookup such as `(:name {:name "Maya"})`. The longer equivalent is
+`(mapv (fn [row] (get row :name)) rows)`, for a collection named `rows`.
+This convention explains why later examples use `(filter :active rows)`:
+the lookup result becomes the condition for keeping each row.
+
 ### Destructuring names the fields you need
 
 ```python
@@ -674,6 +730,20 @@ For string-keyed maps use `:strs`, or explicit bindings:
 (let [{:strs [name]} {"name" "Maya"}]
   name) ; => "Maya"
 ```
+
+**Destructuring** means giving local names to parts of a value. It is a binding
+pattern, not an instruction to change the collection:
+
+- `[first-value second-value & more]` takes the first two elements by position;
+  `& more` collects the remaining elements.
+- `{:keys [name address]}` reads `:name` and `:address` from `user`. It has the
+  same purpose as binding `name` to `(:name user)` and `address` to `(:address user)`.
+- The next binding reads `:city` from the already-bound `address`, so the
+  example returns `"Maya lives in Boston"`.
+- `:strs` performs the corresponding lookups for string keys such as `"name"`.
+
+Use destructuring when several fields are needed together. A single `get` can
+be easier to follow when you only need one field.
 
 ---
 
@@ -713,8 +783,102 @@ It fits sequence functions such as `map` and `filter`. `->` inserts it as the
     (assoc :status :ready)) ; => {:count 3 :status :ready}
 ```
 
-These are macros that rearrange expressions. They do not create a concurrent
-pipeline.
+### How `->` and `->>` pass values between calls
+
+Both arrows let you write a calculation **from top to bottom**. Each step
+receives the previous step's result. The difference is where that result is
+inserted in the next call:
+
+| Arrow | Insertion position | Shape of the next call |
+|---|---|---|
+| `->` | First argument, immediately after the function name | `(f result other-argument)` |
+| `->>` | Last argument | `(f other-argument result)` |
+
+#### `->`: put the data first
+
+Start with a map. `assoc` adds or replaces a key's value; `dissoc` removes a key:
+
+```clojure
+(def person {:name "Maya" :age 30})
+
+(-> person
+    (assoc :age 31)
+    (dissoc :name))
+;; => {:age 31}
+```
+
+Read it as:
+
+1. Start with `person`, which is `{:name "Maya" :age 30}`.
+2. Insert it first in `(assoc :age 31)`, making `(assoc person :age 31)`.
+   That returns `{:name "Maya" :age 31}`.
+3. Insert that map first in `(dissoc :name)`, making
+   `(dissoc {:name "Maya" :age 31} :name)`. That returns `{:age 31}`.
+
+Without the arrow, write the same calculation as nested calls:
+
+```clojure
+(dissoc (assoc person :age 31) :name)
+;; => {:age 31}
+```
+
+The arrow has not mutated `person`. Each map operation returned the value used
+by the next operation.
+
+#### `->>`: put the data last
+
+Sequence functions commonly expect the collection after their other arguments:
+
+```clojure
+(->> [1 2 3 4]
+     (map inc)
+     (take 2)
+     vec)
+;; => [2 3]
+```
+
+Read it as:
+
+1. Start with `[1 2 3 4]`.
+2. Insert it last in `(map inc)`, making `(map inc [1 2 3 4])`.
+   `inc` adds one, so the resulting values are `2, 3, 4, 5`.
+3. Insert that result last in `(take 2)`, keeping its first two values.
+4. Pass them to `vec`, producing the vector `[2 3]`.
+
+Without the arrow:
+
+```clojure
+(vec (take 2 (map inc [1 2 3 4])))
+;; => [2 3]
+```
+
+A bare function name such as `vec` means call it with the previous result:
+`(vec result)`. With only one argument, first and last are the same position.
+
+#### Choose by the function's argument order
+
+Look at the ordinary call you want to make:
+
+```clojure
+(assoc person :age 31) ; Map first: use ->.
+(map inc [1 2 3 4])    ; Collection last: use ->>.
+```
+
+Common first-argument functions include `get`, `assoc`, `dissoc`, and `update`.
+Common last-argument functions include `map`, `filter`, `take`, and `reduce`.
+
+These arrows are **macros**: they rewrite the call structure before it is
+evaluated. They do not start threads or operating-system pipes. If argument
+positions vary, use ordinary calls or name intermediate values with `let`:
+
+```clojure
+(let [older (assoc person :age 31)
+      without-name (dissoc older :name)]
+  without-name)
+;; => {:age 31}
+```
+
+Choose the form that makes the data flow easiest to follow.
 
 ### Select the operation by intent
 
@@ -739,6 +903,33 @@ pipeline.
 ; => {1 {:id 1 :name "Maya"}}
 ```
 
+The accumulator in `(reduce + 0 [10 20 30])` starts at `0`. It becomes
+`10`, then `30`, then `60` as each element is added. Use `reduce` when many
+values need to become one total or one accumulated result.
+
+The lookup-map expression introduces three helpers:
+
+- `identity` returns its argument unchanged.
+- `juxt` creates a function that calls several functions on the same argument
+  and returns their results in a vector.
+- `into {}` collects two-element key/value pairs into a map.
+
+Calling that new function with `{:id 1 :name "Maya"}` produces
+`[1 {:id 1 :name "Maya"}]`: `((juxt :id identity) {:id 1 :name "Maya"})`.
+Collecting that pair makes the lookup map shown.
+The longer version below makes the pair construction explicit:
+
+```clojure
+(let [records [{:id 1 :name "Maya"}]
+      pairs (map (fn [row] [(:id row) row]) records)]
+  (into {} pairs))
+;; => {1 {:id 1 :name "Maya"}}
+```
+
+In the earlier three-argument `into` call, `(map ...)` has no collection yet:
+it describes a mapping step, and `into` supplies the collection. This is a
+transducer form; the files chapter compares it with ordinary sequence calls.
+
 ### Laziness is deferred work
 
 ```clojure
@@ -760,6 +951,12 @@ A transducer describes a transformation without attaching it to an input:
 
 This becomes useful when you want an eager result with several transformations
 and no intermediate lazy collections. It is optional for learning the basics.
+
+In that transducer, `filter` tests each row's `:active` value, and `map`
+extracts `:name` only for rows that passed the test. `comp` combines these
+transformation steps. `into` supplies `rows` as input and `[]` as the result
+type. The expanded sequence version is `(vec (map :name (filter :active rows)))`.
+Both return `["Maya"]` for the two rows defined earlier.
 
 ---
 
@@ -803,6 +1000,21 @@ Regex literals start with `#"`. Capturing groups change the shape returned by
 `re-find` and `re-matches`; inspect the result before destructuring it. Use
 `str` to concatenate text rather than trying to add strings with `+`.
 
+For a concrete capture, parentheses in the pattern name the part you want:
+
+```clojure
+(re-matches #"build-(\d+)" "build-204")
+;; => ["build-204" "204"]
+
+(second (re-matches #"build-(\d+)" "build-204"))
+;; => "204"
+```
+
+The first vector element is the complete match; the second is the captured
+digits. A failed match returns `nil`, so check for a match before parsing
+captured text as a number. Use `re-find` to search within text and `re-matches`
+when the entire input must fit the pattern.
+
 ---
 
 ## 11. Namespaces and Script Structure
@@ -824,6 +1036,18 @@ from pathlib import Path
 A namespace organizes names. An alias such as `json` abbreviates a namespace;
 `json/parse-string` names its function. `require` loads a namespace, not a PyPI
 package. These three libraries are already available in `bb`.
+
+Read the declaration from outside inward:
+
+1. `ns` names this file's namespace `app.report`.
+2. `:require` lists the other namespaces the file needs.
+3. `[cheshire.core :as json]` loads Cheshire and assigns the alias `json`.
+4. After this declaration, `(json/parse-string text)` calls a function in that
+   library. The slash separates the alias from the function name.
+
+At the REPL or in a small script, write `(require '[cheshire.core :as json])`.
+The quote passes the library description as data. Inside `ns`, the declaration
+already treats `:require` entries as descriptions, so that extra quote is absent.
 
 ### A small multi-file project
 
@@ -868,6 +1092,12 @@ report-project/
 ```bash
 bb -m app.main hello
 ```
+
+For the command above, Babashka loads `app.main`, then calls its `-main`
+function with the string `"hello"`. The `[& args]` parameter gathers the
+arguments into a sequence. The function calls `transform/active-names` with
+one active row and prints a map containing `:names ["Maya"]` plus the arguments.
+The `-` at the start of `-main` is part of the conventional entry-point name.
 
 A namespace segment with a hyphen maps to a filename with an underscore:
 `app.transform-test` lives in `app/transform_test.clj`. Run project commands
@@ -951,6 +1181,26 @@ with open("events.log", encoding="utf-8") as stream:
 already-closed reader. Realize the data with `into`, `mapv`, or `doall` **inside**
 `with-open`, or perform the effect there with `doseq`.
 
+In this example, `reader` names the open file handle. `line-seq` makes its lines
+available one at a time, `filter` keeps lines containing `"ERROR"`, and `into []`
+collects the kept strings into a vector before the handle closes. The returned
+`errors` value is then ordinary in-memory data.
+
+There are two equivalent ways to express that collection step:
+
+```clojure
+(into [] (filter even? [1 2 3 4]))
+;; => [2 4]
+
+(into [] (filter even?) [1 2 3 4])
+;; => [2 4]
+```
+
+The first supplies the collection directly to `filter`. In the second,
+`(filter even?)` describes a reusable filtering step called a **transducer**,
+and `into` applies it while collecting from its third argument. Start with the
+first form when learning; the file example uses the second form.
+
 For very large files, compute a summary inside the scope instead of collecting
 all matching lines. Keep resource ownership visible; do not close `*in*` in a
 helper that does not own standard input.
@@ -968,7 +1218,11 @@ See the [Cheshire documentation](https://github.com/dakrone/cheshire).
 ```python
 import json
 
-text = '{"name":"Maya","active":true,"manager":null}'
+text = """{
+  "name": "Maya",
+  "active": true,
+  "manager": null
+}"""
 record = json.loads(text)
 print(record["name"])
 encoded = json.dumps(record, indent=2)
@@ -977,12 +1231,23 @@ encoded = json.dumps(record, indent=2)
 ```clojure
 (require '[cheshire.core :as json])
 
-(def text "{\"name\":\"Maya\",\"active\":true,\"manager\":null}")
+(def text
+  "{
+    \"name\": \"Maya\",
+    \"active\": true,
+    \"manager\": null
+  }")
 (def record (json/parse-string text))
 (get record "name") ; => "Maya"
 
 (json/generate-string record {:pretty true})
 ```
+
+Babashka strings use ordinary double quotes even when they span multiple lines;
+Python uses triple quotes for this purpose. Newlines and indentation inside a
+Babashka string are preserved. Embedded double quotes still need `\"`; a single
+quote quotes a Clojure expression rather than delimiting a string. The JSON
+parser accepts the whitespace in the multiline example above.
 
 | JSON | Clojure data |
 |---|---|
@@ -1009,6 +1274,12 @@ encoded = json.dumps(record, indent=2)
 Choose one representation at the boundary. String keys are useful for arbitrary
 external field names; keyword keys are concise for a known application schema.
 Keyword conversion does not validate that the data has the expected shape.
+
+There are three separate values in the parse/transform/generate workflow:
+the input JSON string, the map returned by parsing, and the output JSON string
+returned by generation. A lookup such as `(get record "name")` operates on the
+map. It does not search within the original text. Call `generate-string` only
+when another program or file needs JSON text again.
 
 ### Files and explicit encoding
 
@@ -1077,7 +1348,10 @@ options map. See the [clj-yaml project and user guide](https://github.com/clj-co
 # Python comparison: PyYAML is an external Python dependency.
 import yaml
 
-config = yaml.safe_load("name: report\nenabled: false\n")
+config_text = """name: report
+enabled: false
+"""
+config = yaml.safe_load(config_text)
 print(config["enabled"])
 text = yaml.safe_dump(config)
 ```
@@ -1085,12 +1359,19 @@ text = yaml.safe_dump(config)
 ```clojure
 (require '[clj-yaml.core :as yaml])
 
-(def config (yaml/parse-string "name: report\nenabled: false\n"))
+(def config-text
+  "name: report
+enabled: false
+")
+(def config (yaml/parse-string config-text))
 (:name config)    ; => "report"
 (:enabled config) ; => false
 
 (yaml/generate-string {:name "report" :enabled false})
 ```
+
+The YAML fields start at the same column inside each string. Indentation is
+part of YAML syntax, so retain the intended spacing when formatting a literal.
 
 Unlike Cheshire's default JSON parsing, YAML parsing defaults to keyword keys.
 Specify the representation when you want the choice to be obvious:
@@ -1115,13 +1396,23 @@ whether `:enabled` is a Boolean and `:api_url` is a string.
 
 ```python
 # Python with PyYAML
-configs = list(yaml.safe_load_all("---\nname: dev\n---\nname: prod\n"))
+yaml_text = """---
+name: dev
+---
+name: prod
+"""
+configs = list(yaml.safe_load_all(yaml_text))
 ```
 
 ```clojure
 (def documents
-  (vec (yaml/parse-string "---\nname: dev\n---\nname: prod\n"
-                          :load-all true)))
+  (vec (yaml/parse-string
+         "---
+name: dev
+---
+name: prod
+"
+         :load-all true)))
 (mapv :name documents) ; => ["dev" "prod"]
 ```
 
@@ -1371,6 +1662,18 @@ The `try` returns data, and `recur` happens outside it. Clojure does not allow
 `recur` to cross a `try` boundary. Interrupted execution propagates instead of
 being treated as an ordinary retryable failure.
 
+Follow a request that receives 503, then 200:
+
+1. Attempt 1 produces a response whose status belongs to `retryable-statuses`.
+2. Since the budget allows another attempt, the loop waits briefly and starts
+   attempt 2 with the same URL and options.
+3. Attempt 2 produces 200, which is not retryable, so the helper returns that
+   response. The caller still checks success and parses its body.
+
+A sequence of three 503 responses instead returns the final 503 response;
+a third transport exception is thrown. “Three attempts” includes the original
+call, so it means at most two retries.
+
 This short policy uses bounded delay and jitter. A service may require respecting
 `Retry-After`, which can be seconds or an HTTP date. Add a validated, capped wait
 and an overall deadline when implementing that policy; do not sleep indefinitely
@@ -1406,6 +1709,12 @@ array, and documents that a short page ends the list:
               (throw (ex-info "Pagination limit reached" {:max-pages max-pages}))
               :else (recur (inc page) result))))))))
 ```
+
+For example, if page 1 returns 50 rows and page 2 returns 12, the first page
+is full, so the loop requests the next page. It appends the 12 new rows to the
+previous 50 and returns 62 rows because the second page is short. In
+`(update opts :query-params merge ...)`, `update` passes the existing query map
+to `merge`, preserving unrelated query parameters while adding the page values.
 
 Reaching the cap raises an error rather than silently claiming that a partial
 report is complete. Set a per-request timeout in `opts`. For large exports,
@@ -1637,6 +1946,12 @@ where your script can recover or report them usefully.
 ```
 
 Use stdout for data, stderr for diagnostics, and a nonzero exit code for failure.
+When `parse-port` rejects `"oops"`, execution leaves that function at `throw`.
+The matching `catch` receives the exception as `e`. `ex-message` reads the
+human-readable explanation, while `ex-data` retrieves the map containing
+`:kind`. A caller can use that structured field to choose a response without
+parsing the message string.
+
 Let reusable functions throw rather than calling `System/exit` from deep inside
 the application; that keeps them usable at the REPL and in tests. Use `finally`
 for cleanup when `with-open` does not cover the resource.
@@ -1678,6 +1993,13 @@ symbols in EDN. Task dependencies express an execution graph; choose parallel
 execution only for tasks whose effects are independent. See the
 [official task runner documentation](https://book.babashka.org/#tasks).
 
+For `bb check`, read the configuration as an execution order: locate `check`,
+run the task named in `:depends [test]`, and only then evaluate the `check`
+body. The `test` task starts `bb test_runner.clj`; a failing child exit stops
+the task chain. `:doc` supplies the description shown by `bb tasks`, while
+`:task` supplies the expression to run. Task configuration stores these
+expressions until the task runner invokes them.
+
 ### Unit tests with built-in `clojure.test`
 
 For the `app.transform` namespace from chapter 11, create
@@ -1715,6 +2037,13 @@ bb test_runner.clj
 With `:paths ["src" "test"]` in `bb.edn`, no external test framework is needed.
 Explicitly require the test namespaces; merely putting files under `test/` does
 not automatically discover or run them. The exit-code check matters in CI.
+
+Read `(is (= expected actual))` as an assertion that two values are equal.
+`deftest` gives a test a name; `testing` adds a description to failure messages.
+Defining a test does not run it. `run-tests` executes the loaded tests and
+returns a summary map. The runner takes its `:fail` and `:error` counts and
+exits with status 1 if either is nonzero. A shell or CI job can then detect
+failure without interpreting the printed test report.
 
 ### Isolate network behavior in tests
 
@@ -1768,6 +2097,19 @@ bb -m demo
 The dependency coordinate and required namespace differ, much like a Python
 distribution name can differ from its import name. Versions are pinned so that a
 future upstream release does not silently change the script.
+
+The configuration and script play different roles:
+
+1. The symbol `dev.weavejester/medley` identifies an artifact to resolve.
+2. `:mvn/version` selects the exact artifact version to download or reuse.
+3. `:paths ["src"]` tells Babashka where to find your own `demo` namespace.
+4. `require` makes `medley.core` available as `medley`, and `bb -m demo`
+   invokes `demo/-main`.
+
+Inside `index-by`, `:id` is a lookup function applied to each record.
+The returned value becomes the key, and the original record becomes the value.
+This creates a map such as `{1 {:id 1 :name "Maya"}}`, which supports direct ID
+lookups instead of repeatedly scanning a vector.
 
 ### Resolution requirements changed across versions
 
@@ -1838,6 +2180,18 @@ with sqlite3.connect("reports.db") as db:
 These are separate calls, not a demonstration of a shared transaction. Use bound
 SQL parameters for values; do not concatenate user-supplied values into SQL.
 Repeated execution inserts another row. Use a temporary database when exploring.
+
+The pod example has a setup step followed by ordinary-looking function calls:
+
+1. `load-pod` obtains and starts the pod executable.
+2. `require` exposes its functions under the local alias `sqlite`.
+3. `execute!` creates the table, then inserts a row.
+4. `query` returns rows as Clojure maps, so `(:total (first rows))` can read
+   a result when the returned collection is bound to `rows`.
+
+In `["... WHERE total > ?" 5]`, the first element is SQL text and the next
+element supplies the value for `?`. The database receives a bound parameter,
+rather than a new SQL command assembled by inserting text into the query.
 
 ### Declare a pod in project configuration
 
@@ -2047,6 +2401,22 @@ For the two-row sample response, the output is equivalent to:
 }
 ```
 
+Follow the sample through the named functions:
+
+1. `read-config` parses the YAML mapping, validates it, and changes external
+   names such as `timeout_ms` into internal keys such as `:timeout-ms`.
+2. `require-token` obtains the credential; `fetch-items` checks the HTTP
+   status before parsing and validating the response.
+3. `summarize` receives two rows. With `active_only: true`, `filter` keeps
+   Maya's row and excludes Leo's, giving `:received 2` and `:selected 1`.
+4. The selected names are sorted and collected into a vector.
+5. `write-report!` creates the parent directory and writes JSON. The progress
+   message goes to stderr so it does not become part of the report.
+
+The bottom `(apply -main *command-line-args*)` supplies each CLI argument to
+the entry function. Without that call, invoking this file directly would define
+the functions without starting the report.
+
 Set `active_only: false` to include both names. That explicit `false` survives
 configuration loading and defaults. Invalid configuration, a missing token,
 HTTP failure, invalid JSON, an incorrect row shape, or a failed file write
@@ -2074,7 +2444,12 @@ The file write is an ordinary replacement, not an atomic publish operation.
 
 ;; Inspect data using a small fixture before making a live request.
 (require '[cheshire.core :as json])
-(def fixture (json/parse-string "[{\"name\":\"Maya\",\"active\":true}]" true))
+(def fixture
+  (json/parse-string
+    "[
+      {\"name\": \"Maya\", \"active\": true}
+    ]"
+    true))
 (mapv :name fixture) ; => ["Maya"]
 ```
 
